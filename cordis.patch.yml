@@ -1,0 +1,19 @@
+# Bundle patch for dsh-iphone-mirroring.
+#
+# One Host row registers the iphone_* tools, the approval guard, the
+# `iphone-mirroring` skill and the panel route. The values below are the
+# defaults except that they are written out: override any of them under the
+# same `id` in the profile's own cordis.patch.yml (the user's layer wins).
+- insert:
+    - id: iphone-mirroring
+      name: 'dsh-iphone-mirroring'
+      config:
+        language: en # tool descriptions: en | zh
+        surface: delta # screen read-back after an action: delta | after | none
+        approvals: sensitive # ask before risky actions: sensitive | all | none
+        advancedTools: false # add iphone_gesture / iphone_notes / iphone_listen / iphone_network
+        screenChars: 800
+        deltaMax: 8
+        timeoutMs: 120000
+        startTimeoutMs: 20000
+        maxRestarts: 3

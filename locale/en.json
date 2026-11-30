@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "iPhone Mirroring",
+    "description": "Lets DSH see your iPhone screen and tap, type, swipe and launch apps on it through macOS iPhone Mirroring, using 13 iphone_* tools instead of a 43-tool MCP server. Actions that change the phone can pause for a DSH approval prompt, screenshots come back as images, and one call reports what changed on screen. Needs macOS 15+, a connected iPhone Mirroring window and the separate mirroir-mcp engine; macOS permissions are granted to the app that runs it. Turn it off to remove the tools, the skill and the plugin panel; the MCP row it replaces can be re-enabled in cordis.patch.yml.",
+    "detail": "docs/DETAIL.md"
+  }
+}

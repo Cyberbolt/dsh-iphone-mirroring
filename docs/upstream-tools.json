@@ -1,0 +1,482 @@
+{
+  "generatedBy": "scripts/sync-upstream.mjs",
+  "generatedAt": "2026-11-30T14:07:02.527Z",
+  "server": {
+    "name": "mirroir-mcp",
+    "version": "0.52.0",
+    "protocolVersion": "2025-11-25"
+  },
+  "toolCount": 43,
+  "tools": [
+    {
+      "name": "calibrate_component",
+      "parameters": [
+        "component_path",
+        "scroll",
+        "target"
+      ],
+      "required": [
+        "component_path"
+      ],
+      "descriptionLength": 312
+    },
+    {
+      "name": "check_health",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 233
+    },
+    {
+      "name": "classify_screen",
+      "parameters": [
+        "target"
+      ],
+      "required": [],
+      "descriptionLength": 258
+    },
+    {
+      "name": "describe_screen",
+      "parameters": [
+        "at",
+        "max_scrolls",
+        "omit_screenshot",
+        "query",
+        "scroll",
+        "settle_ms",
+        "text_only"
+      ],
+      "required": [],
+      "descriptionLength": 1293
+    },
+    {
+      "name": "double_tap",
+      "parameters": [
+        "cursor_mode",
+        "x",
+        "y"
+      ],
+      "required": [
+        "x",
+        "y"
+      ],
+      "descriptionLength": 208
+    },
+    {
+      "name": "drag",
+      "parameters": [
+        "cursor_mode",
+        "duration_ms",
+        "from_x",
+        "from_y",
+        "to_x",
+        "to_y"
+      ],
+      "required": [
+        "from_x",
+        "from_y",
+        "to_x",
+        "to_y"
+      ],
+      "descriptionLength": 276
+    },
+    {
+      "name": "generate_skill",
+      "parameters": [
+        "action",
+        "action_type",
+        "app_name",
+        "arrived_via",
+        "emit",
+        "explorer",
+        "fresh",
+        "goal",
+        "goals",
+        "max_depth",
+        "max_screens",
+        "max_time",
+        "output_dir",
+        "seed",
+        "skip_calibration",
+        "strategy"
+      ],
+      "required": [
+        "action"
+      ],
+      "descriptionLength": 490
+    },
+    {
+      "name": "get_notes",
+      "parameters": [
+        "topic"
+      ],
+      "required": [],
+      "descriptionLength": 316
+    },
+    {
+      "name": "get_orientation",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 217
+    },
+    {
+      "name": "get_skill",
+      "parameters": [
+        "name"
+      ],
+      "required": [
+        "name"
+      ],
+      "descriptionLength": 301
+    },
+    {
+      "name": "hold_keys",
+      "parameters": [
+        "drag",
+        "duration_ms",
+        "keys"
+      ],
+      "required": [
+        "keys"
+      ],
+      "descriptionLength": 496
+    },
+    {
+      "name": "launch_app",
+      "parameters": [
+        "name"
+      ],
+      "required": [
+        "name"
+      ],
+      "descriptionLength": 947
+    },
+    {
+      "name": "list_skills",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 366
+    },
+    {
+      "name": "list_targets",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 267
+    },
+    {
+      "name": "listen",
+      "parameters": [
+        "language",
+        "seconds"
+      ],
+      "required": [],
+      "descriptionLength": 569
+    },
+    {
+      "name": "long_press",
+      "parameters": [
+        "cursor_mode",
+        "duration_ms",
+        "x",
+        "y"
+      ],
+      "required": [
+        "x",
+        "y"
+      ],
+      "descriptionLength": 267
+    },
+    {
+      "name": "measure",
+      "parameters": [
+        "action",
+        "max_seconds",
+        "name",
+        "until"
+      ],
+      "required": [
+        "action",
+        "until"
+      ],
+      "descriptionLength": 264
+    },
+    {
+      "name": "open_url",
+      "parameters": [
+        "url"
+      ],
+      "required": [
+        "url"
+      ],
+      "descriptionLength": 180
+    },
+    {
+      "name": "pinch",
+      "parameters": [
+        "duration_ms",
+        "scale",
+        "x",
+        "y"
+      ],
+      "required": [
+        "scale",
+        "x",
+        "y"
+      ],
+      "descriptionLength": 529
+    },
+    {
+      "name": "press_app_switcher",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 137
+    },
+    {
+      "name": "press_back",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 420
+    },
+    {
+      "name": "press_home",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 260
+    },
+    {
+      "name": "press_key",
+      "parameters": [
+        "expect",
+        "expect_timeout",
+        "key",
+        "modifiers"
+      ],
+      "required": [
+        "key"
+      ],
+      "descriptionLength": 597
+    },
+    {
+      "name": "record_step",
+      "parameters": [
+        "elapsed_ms",
+        "label",
+        "match_strategy",
+        "scroll_count",
+        "scroll_direction",
+        "step_index",
+        "tap_x",
+        "tap_y",
+        "type"
+      ],
+      "required": [
+        "step_index",
+        "type"
+      ],
+      "descriptionLength": 569
+    },
+    {
+      "name": "reset_app",
+      "parameters": [
+        "name"
+      ],
+      "required": [
+        "name"
+      ],
+      "descriptionLength": 257
+    },
+    {
+      "name": "restart_mirroring",
+      "parameters": [
+        "timeout"
+      ],
+      "required": [],
+      "descriptionLength": 430
+    },
+    {
+      "name": "rotate",
+      "parameters": [
+        "degrees",
+        "duration_ms",
+        "x",
+        "y"
+      ],
+      "required": [
+        "degrees",
+        "x",
+        "y"
+      ],
+      "descriptionLength": 449
+    },
+    {
+      "name": "run_steps",
+      "parameters": [
+        "steps",
+        "task"
+      ],
+      "required": [
+        "steps"
+      ],
+      "descriptionLength": 990
+    },
+    {
+      "name": "save_compiled",
+      "parameters": [
+        "emit",
+        "output_dir",
+        "skill_name"
+      ],
+      "required": [
+        "skill_name"
+      ],
+      "descriptionLength": 462
+    },
+    {
+      "name": "save_note",
+      "parameters": [
+        "note",
+        "replaces",
+        "topic"
+      ],
+      "required": [
+        "note",
+        "topic"
+      ],
+      "descriptionLength": 280
+    },
+    {
+      "name": "screenshot",
+      "parameters": [
+        "region",
+        "scale",
+        "settle_ms"
+      ],
+      "required": [],
+      "descriptionLength": 701
+    },
+    {
+      "name": "scroll_to",
+      "parameters": [
+        "at",
+        "direction",
+        "label",
+        "max_scrolls"
+      ],
+      "required": [
+        "label"
+      ],
+      "descriptionLength": 465
+    },
+    {
+      "name": "set_network",
+      "parameters": [
+        "mode"
+      ],
+      "required": [
+        "mode"
+      ],
+      "descriptionLength": 678
+    },
+    {
+      "name": "shake",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 224
+    },
+    {
+      "name": "spotlight",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 99
+    },
+    {
+      "name": "start_recording",
+      "parameters": [
+        "output_path"
+      ],
+      "required": [],
+      "descriptionLength": 277
+    },
+    {
+      "name": "status",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 131
+    },
+    {
+      "name": "stop_recording",
+      "parameters": [],
+      "required": [],
+      "descriptionLength": 272
+    },
+    {
+      "name": "swipe",
+      "parameters": [
+        "cursor_mode",
+        "duration_ms",
+        "expect",
+        "expect_timeout",
+        "from_x",
+        "from_y",
+        "to_x",
+        "to_y"
+      ],
+      "required": [
+        "from_x",
+        "from_y",
+        "to_x",
+        "to_y"
+      ],
+      "descriptionLength": 696
+    },
+    {
+      "name": "switch_target",
+      "parameters": [
+        "target"
+      ],
+      "required": [
+        "target"
+      ],
+      "descriptionLength": 90
+    },
+    {
+      "name": "tap",
+      "parameters": [
+        "cursor_mode",
+        "expect",
+        "expect_timeout",
+        "image_region",
+        "image_size",
+        "text",
+        "x",
+        "y"
+      ],
+      "required": [],
+      "descriptionLength": 641
+    },
+    {
+      "name": "touch",
+      "parameters": [
+        "action",
+        "duration_ms",
+        "x",
+        "y"
+      ],
+      "required": [
+        "action"
+      ],
+      "descriptionLength": 548
+    },
+    {
+      "name": "type_text",
+      "parameters": [
+        "clear",
+        "keyboard_layout",
+        "text"
+      ],
+      "required": [
+        "text"
+      ],
+      "descriptionLength": 1519
+    }
+  ]
+}

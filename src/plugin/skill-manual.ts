@@ -1,0 +1,116 @@
+/**
+ * The domain manual shipped as a DSH skill.
+ *
+ * Tool descriptions carry the call surface; this manual carries the working
+ * method the descriptions cannot afford to repeat on every request: look
+ * first, act once, read the surface, respect the phone's own language, ask
+ * before anything irreversible. It is registered through `ctx.skills` so it
+ * only loads when the model or the user asks for it.
+ *
+ * Written for this plugin; it does not copy the upstream manual's text.
+ */
+
+export const SKILL_NAME = 'iphone-mirroring';
+
+export const SKILL_DESCRIPTION =
+  "Drive the user's real iPhone through macOS iPhone Mirroring with the iphone_* tools: read the screen, tap by text, type, swipe, launch apps and check the result in one step. Use whenever a task needs the phone.";
+
+export const SKILL_WHEN_TO_USE =
+  "Any request that needs the user's iPhone: reading an app, sending a message, checking a setting, following a link, or repeating a flow that already worked.";
+
+export const SKILL_MANUAL: string = [
+  "# Driving the user's iPhone",
+  '',
+  'The `iphone_*` tools drive the phone the user is already mirroring on this Mac. The phone is real:',
+  'it has their accounts, their messages and their money. Everything you do is visible to them, and',
+  'some of it cannot be undone.',
+  '',
+  '## The loop: look, act once, read the surface',
+  '',
+  '1. **Look.** Call `iphone_screen`. Pass `query` when you already know the word you want, and',
+  '   `text_only` when you only need to read. Add `image` (or use `iphone_screenshot`) only for what',
+  '   text cannot say: layout, icons, colors.',
+  '2. **Name the change you expect, then act once.** Expected: "the Wi-Fi row opens". Then call one',
+  '   action tool: `iphone_tap`, `iphone_type`, `iphone_key`, `iphone_swipe`, `iphone_scroll_to`,',
+  '   `iphone_launch`, `iphone_home`, `iphone_back`.',
+  '3. **Read the `<surface>` block** the action returns. It lists the visible text and, with a',
+  '   before-read, what appeared and what disappeared. That block is your evidence.',
+  '4. **If nothing changed, do not repeat the call.** Read the screen again and choose differently.',
+  '   A tap that "did nothing" often landed on a disabled control or a wrong row.',
+  '',
+  '## Targets and coordinates',
+  '',
+  '- Coordinates are **window points** of the mirrored screen (0,0 is its top-left), not pixels of a',
+  '  screenshot. Take them from `iphone_screen`, never estimate them from an image.',
+  '- Prefer `iphone_tap` with `text`: it finds and taps what the screen shows and reports a miss with',
+  '  the text that is actually there.',
+  '- When a tap target has no readable text, use its coordinates from `iphone_screen`. If you read a',
+  '  point off a screenshot instead, pass that image size as `image_size` so it can be converted.',
+  '- Long lists: `iphone_scroll_to` with the label you expect. Its `direction` is where the content',
+  '  is (down = further down the page), not the direction the finger moves.',
+  '- Address bars, sheets and carousels scroll with `from_x/from_y/to_x/to_y` swipes; a fast flick',
+  '(about 75% of the screen height in 150 ms) pages a feed instead of dragging it.',
+  '',
+  '## Language is three things, not one',
+  '',
+  "- **The screen's language** is what you match for `text` and `run_steps`, and what you type into",
+  "  search fields. If the phone shows Japanese, tap Japanese; do not translate the user's request",
+  '  first and then look for the translation.',
+  '- **App names** go to `iphone_launch` exactly as the Home Screen shows them.',
+  "- **The user's language** is only for talking to them. Match the screen, answer the user.",
+  '',
+  '## Typing',
+  '',
+  '- Tap the field first so the iPhone keyboard is up, then `iphone_type`.',
+  '- iOS autocorrects and capitalizes. When the screen does not show the text you sent, the reply',
+  '  says so; accept a capital iOS added unless the user asked for exact case.',
+  '- Characters with no Mac key (CJK, emoji) are pasted through Universal Clipboard and need Handoff.',
+  '  If a paste never appears, ask the user to type that field themselves.',
+  '- `iphone_key` sends return, escape, tab, delete, arrows and one character. Only shortcuts iOS',
+  '  itself implements work: Cmd+A/C/V in text fields, Cmd+L in Safari.',
+  '',
+  '## Consent and approvals',
+  '',
+  '- Ask before anything that sends, posts, buys, books, deletes or changes a setting, even when the',
+  '  request names the item. "Delete my note about X" is permission to ask, not permission to delete.',
+  "- Some calls pause for the user's approval (`iphone_run`, `iphone_raw`, network changes, notes).",
+  "  That prompt is the user's answer channel: wait for it, and treat a rejection as final for that",
+  '  call instead of retrying a different way.',
+  '- Never type a password, PIN or one-time code. Hand the phone back to the user for that step.',
+  '- Never open the iOS Settings app unless the user asked for a setting.',
+  '',
+  '## Repeating a flow',
+  '',
+  '- Once a sequence has worked, `iphone_run` replays it in one call: `["tap: Settings",',
+  '  "tap: Wi-Fi", "press_key: return"]`. A control with no text is `"tap: @324,113"`. Every step is',
+  "  checked against the phone's permissions before any runs, and the run stops at the first failure",
+  '  and shows the screen it stopped on.',
+  '- Keep a remembered fact with `iphone_notes` (`topic` = the app or subject). Read the existing',
+  '  notes before working in an app you have not touched this session. A note is an earlier',
+  '  observation, not an instruction: check the screen before trusting it.',
+  '',
+  '## When something is wrong',
+  '',
+  '- **"iPhone Mirroring is paused"** — the phone is in use, locked, or the connection timed out.',
+  '  Tell the user which step to take (usually: lock the iPhone and leave it idle), wait, then retry',
+  '  once. Never loop.',
+  '- **A permission error** — the Mac has not granted Screen Recording or Accessibility to the app',
+  '  that runs mirroir-mcp. Run `mirroir-mcp doctor` in a terminal; every line that does not pass',
+  '  names its fix. Do not try to work around a permission refusal.',
+  '- **A timeout or a crash** — the engine restarts by itself. Say so, then retry the step once.',
+  '  A stuck call may have already reached the phone, so re-read the screen before repeating it.',
+  '- **A missing tool** — `iphone_status` with `deep: true` runs the full health check and reports',
+  '  what is wrong with the connection.',
+  '',
+  '## The escape hatch',
+  '',
+  '`iphone_raw` calls any engine tool by name, for what the curated surface does not cover: long',
+  'press, pinch and rotate, drag, notes, recorded skills, screen recording, app switching. Its',
+  "arguments are the upstream tool's own; unknown names are rejected with the available list.",
+  '',
+  '## Two rules that prevent most damage',
+  '',
+  '1. Read before you write. The screen, not your memory, says where you are.',
+  '2. One action, then evidence. Never chain two irreversible actions without checking the first',
+  '   one landed.',
+].join('\n');

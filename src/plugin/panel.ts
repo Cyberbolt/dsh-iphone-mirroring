@@ -1,0 +1,232 @@
+/**
+ * The plugin's status route on the DSH web server.
+ *
+ * The browser half (client/client.js) renders a card and talks to this route
+ * over HTTP. `webServer` does not authenticate, and any page on the machine can
+ * reach 127.0.0.1, so the route gates itself: loopback peer, loopback Host,
+ * same origin for CORS-visible requests, and JSON bodies only. Read-only by
+ * default; the only mutations it performs are "restart the engine" and "copy
+ * the install command".
+ */
+
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { WebRoute } from '../dsh/contracts.js';
+import type { EngineSnapshot } from '../engine/engine.js';
+import type { LogEntry, Logger } from '../util/log.js';
+import type { DoctorReport } from './doctor.js';
+
+export const PANEL_PATH = '/dsh-iphone-mirroring/panel';
+
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const LOOPBACK_HOST = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+const MAX_BODY_BYTES = 4096;
+
+export interface PanelBinary {
+  readonly path: string;
+  readonly source: string;
+  readonly version?: string;
+  readonly outdated?: boolean;
+}
+
+export interface ProbeResult {
+  readonly ok: boolean;
+  readonly text?: string;
+  readonly error?: string;
+}
+
+export interface PanelState {
+  readonly plugin: string;
+  readonly platform: string;
+  readonly supported: boolean;
+  readonly bin: PanelBinary | null;
+  readonly engine: EngineSnapshot;
+  readonly config: Record<string, string | number | boolean>;
+  readonly installHints: readonly string[];
+  readonly log: readonly LogEntry[];
+  readonly checkedAt: number;
+  readonly doctor?: DoctorReport;
+}
+
+export interface PanelActions {
+  doctor(): Promise<DoctorReport>;
+  restart(): Promise<void>;
+  probe(): Promise<ProbeResult>;
+  copyInstall(): Promise<void>;
+}
+
+export interface PanelOptions {
+  readonly getOrigin: () => string;
+  readonly state: () => Promise<PanelState>;
+  readonly actions: PanelActions;
+  readonly logger: Logger;
+}
+
+export interface RequestTrust {
+  readonly remoteAddress?: string | undefined;
+  readonly host?: string | undefined;
+  readonly origin?: string | undefined;
+}
+
+/**
+ * Whether a request may touch the route: loopback peer, loopback Host header,
+ * and no cross-site Origin. A missing Origin is allowed (same-origin GET,
+ * curl); `Origin: null` is not.
+ */
+export function isTrustedRequest(input: RequestTrust, ownOrigin: () => string): boolean {
+  const address = input.remoteAddress;
+  if (address === undefined || !LOOPBACK_ADDRESSES.has(address)) return false;
+  const host = input.host;
+  if (host === undefined || !LOOPBACK_HOST.test(host)) return false;
+  const origin = input.origin;
+  if (origin === undefined) return true;
+  if (origin === 'null') return false;
+  let own: string;
+  try {
+    own = ownOrigin();
+  } catch {
+    return false;
+  }
+  if (origin === own) return true;
+  try {
+    const from = new URL(origin);
+    const mine = new URL(own);
+    return (
+      LOOPBACK_HOST.test(from.host) && from.port === mine.port && from.protocol === mine.protocol
+    );
+  } catch {
+    return false;
+  }
+}
+
+function headerValue(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0];
+  return value;
+}
+
+function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error('request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8').trim();
+      if (text === '') {
+        resolve({});
+        return;
+      }
+      try {
+        const parsed: unknown = JSON.parse(text);
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          reject(new Error('body must be a JSON object'));
+          return;
+        }
+        resolve(parsed as Record<string, unknown>);
+      } catch {
+        reject(new Error('body is not JSON'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+async function handle(
+  options: PanelOptions,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  const send = (code: number, body: unknown): void => {
+    res.writeHead(code, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+    res.end(JSON.stringify(body));
+  };
+
+  const trusted = isTrustedRequest(
+    {
+      remoteAddress: req.socket?.remoteAddress,
+      host: headerValue(req.headers.host),
+      origin: headerValue(req.headers.origin),
+    },
+    options.getOrigin,
+  );
+  if (!trusted) {
+    options.logger.warn(
+      `panel route refused ${String(req.socket?.remoteAddress)} host=${String(req.headers.host)}`,
+    );
+    send(403, { error: 'forbidden' });
+    return;
+  }
+
+  if (req.method === 'GET') {
+    send(200, await options.state());
+    return;
+  }
+  if (req.method !== 'POST') {
+    send(405, { error: 'method not allowed' });
+    return;
+  }
+  if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) {
+    send(415, { error: 'expect application/json' });
+    return;
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await readJson(req);
+  } catch (error) {
+    send(400, { error: errorMessage(error) });
+    return;
+  }
+
+  const action = typeof body['action'] === 'string' ? body['action'] : '';
+  try {
+    switch (action) {
+      case 'doctor': {
+        const doctor = await options.actions.doctor();
+        send(200, { ...(await options.state()), doctor });
+        return;
+      }
+      case 'restart':
+        await options.actions.restart();
+        send(200, await options.state());
+        return;
+      case 'probe': {
+        const probe = await options.actions.probe();
+        send(200, { ...(await options.state()), probe });
+        return;
+      }
+      case 'copyInstall':
+        await options.actions.copyInstall();
+        send(200, { ...(await options.state()), copied: true });
+        return;
+      default:
+        send(400, { error: `unknown action: ${action}` });
+        return;
+    }
+  } catch (error) {
+    send(200, { ...(await options.state()), actionError: errorMessage(error) });
+  }
+}
+
+/** The route as registered on `ctx.webServer`. */
+export function createPanelRoute(options: PanelOptions): WebRoute {
+  return {
+    kind: 'exact',
+    path: PANEL_PATH,
+    handler: (req, res) =>
+      handle(options, req as IncomingMessage, res as unknown as ServerResponse),
+  };
+}
