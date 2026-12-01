@@ -68,7 +68,7 @@ window.__ModuleLoader__.load({
       bundledMissing:
         'This install has no bundled engine (a development checkout that never ran `pnpm vendor:engine`).',
       bundledArch:
-        'The bundled engine is an Apple Silicon build, so this Mac needs its own mirroir-mcp (or a build from source).',
+        'The bundled engine is an Apple Silicon (arm64) macOS build; this Mac cannot run it.',
       bundledUnusable: 'The bundled engine cannot be used: %v',
       bundledOverride:
         '`bin`, MIRROIR_BIN or DSH_MIRROIR_BIN still override it with your own engine.',
@@ -107,6 +107,8 @@ window.__ModuleLoader__.load({
       busy: 'Working…',
       logTitle: 'Recent log',
       unsupported: 'iPhone Mirroring exists only on macOS, so this plugin registers no tools here.',
+      unsupportedArch:
+        'This plugin runs only on Apple Silicon Macs; this Mac reports %arch, so no tools are registered.',
       guide: 'README',
       failed: 'That did not work: %v',
     };
@@ -139,8 +141,7 @@ window.__ModuleLoader__.load({
       bundledStale:
         '这份是 %v，插件期望 %e：在开发检出里跑 `pnpm vendor:engine`，或重装插件。',
       bundledMissing: '这个安装里没有自带引擎（开发检出，还没跑过 `pnpm vendor:engine`）。',
-      bundledArch:
-        '自带引擎是 Apple Silicon 构建，这台 Mac 需要自己的 mirroir-mcp（或从源码编译一份）。',
+      bundledArch: '自带引擎是 Apple Silicon（arm64）的 macOS 构建，这台 Mac 跑不了。',
       bundledUnusable: '自带引擎不可用：%v',
       bundledOverride: '`bin`、MIRROIR_BIN、DSH_MIRROIR_BIN 仍然可以用你自己的引擎覆盖它。',
       peersTitle: '其他 mirroir 客户端',
@@ -176,6 +177,8 @@ window.__ModuleLoader__.load({
       busy: '处理中…',
       logTitle: '最近日志',
       unsupported: 'iPhone 镜像只有 macOS 上有，所以这个插件在这里不注册任何工具。',
+      unsupportedArch:
+        '本插件只支持 Apple Silicon 的 Mac；这台 Mac 报告 %arch，不注册任何工具。',
       guide: '说明文档',
       failed: '操作没成功：%v',
     };
@@ -284,13 +287,21 @@ window.__ModuleLoader__.load({
       return 'fail';
     }
 
+    function supportText(state, t) {
+      if (state.supported) return '';
+      if (state.unsupportedReason === 'arch') {
+        return format(t('unsupportedArch'), { arch: state.arch || 'unknown' });
+      }
+      return t('unsupported');
+    }
+
     function Summary({ t }) {
       const { state, error } = usePanel();
       if (error && !state) return h('div', { className: 'dsh-im-sub' }, t('unreachable'));
       if (!state) return h('div', { className: 'dsh-im-sub' }, t('loading'));
       const dot = dotFor(state);
       const text = !state.supported
-        ? t('unsupported')
+        ? supportText(state, t)
         : state.engine && state.engine.state === 'ready'
           ? format(t('summaryOk'), { state: t('stateReady') })
           : t('summaryOff');
@@ -328,6 +339,7 @@ window.__ModuleLoader__.load({
     }
 
     function peersNote(state, t) {
+      if (!state.supported) return null;
       const peers = state.peers || [];
       if (peers.length === 0) return null;
       const parts = peers.map((peer) =>
@@ -506,36 +518,38 @@ window.__ModuleLoader__.load({
           )
         : null;
 
-      const doctorBlock = h(
-        'div',
-        { className: 'dsh-im-card' },
-        h(
-          'div',
-          { className: 'dsh-im-row' },
-          h('span', { className: 'dsh-im-dot', 'data-s': doctor ? (doctor.failed > 0 ? 'fail' : doctor.warned > 0 ? 'warn' : 'ready') : 'warn' }),
-          h(
+      const doctorBlock = state.supported
+        ? h(
             'div',
-            { className: 'dsh-im-main' },
-            h('div', { className: 'dsh-im-title' }, t('doctorTitle')),
+            { className: 'dsh-im-card' },
             h(
               'div',
-              { className: 'dsh-im-sub' },
-              doctor
-                ? format(t('doctorSummary'), { ok: doctor.ok, warn: doctor.warned, fail: doctor.failed })
-                : t('doctorNever'),
+              { className: 'dsh-im-row' },
+              h('span', { className: 'dsh-im-dot', 'data-s': doctor ? (doctor.failed > 0 ? 'fail' : doctor.warned > 0 ? 'warn' : 'ready') : 'warn' }),
+              h(
+                'div',
+                { className: 'dsh-im-main' },
+                h('div', { className: 'dsh-im-title' }, t('doctorTitle')),
+                h(
+                  'div',
+                  { className: 'dsh-im-sub' },
+                  doctor
+                    ? format(t('doctorSummary'), { ok: doctor.ok, warn: doctor.warned, fail: doctor.failed })
+                    : t('doctorNever'),
+                ),
+              ),
+              h(
+                'div',
+                { className: 'dsh-im-actions' },
+                h('button', { className: 'dsh-im-btn', disabled: busy, onClick: () => run('doctor') }, busy ? t('busy') : t('doctorRun')),
+                bin
+                  ? null
+                  : h('button', { className: 'dsh-im-btn', 'data-primary': '1', disabled: busy, onClick: () => run('copyInstall', t('doctorCopied')) }, t('doctorCopyInstall')),
+              ),
             ),
-          ),
-          h(
-            'div',
-            { className: 'dsh-im-actions' },
-            h('button', { className: 'dsh-im-btn', disabled: busy, onClick: () => run('doctor') }, busy ? t('busy') : t('doctorRun')),
-            bin
-              ? null
-              : h('button', { className: 'dsh-im-btn', 'data-primary': '1', disabled: busy, onClick: () => run('copyInstall', t('doctorCopied')) }, t('doctorCopyInstall')),
-          ),
-        ),
-        doctorLines,
-      );
+            doctorLines,
+          )
+        : null;
 
       const log = (state.log || []).slice(-8);
       const logBlock =
@@ -563,20 +577,20 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'dsh-im-main' },
             h('div', { className: 'dsh-im-title' }, t('title')),
-            h('div', { className: 'dsh-im-sub' }, !state.supported ? t('unsupported') : stateLabel(t, engine)),
+            h('div', { className: 'dsh-im-sub' }, !state.supported ? supportText(state, t) : stateLabel(t, engine)),
           ),
-          h(
-            'div',
-            { className: 'dsh-im-actions' },
-            h('button', { className: 'dsh-im-btn', disabled: busy, onClick: () => run('probe') }, t('refresh')),
-            state.supported
-              ? h('button', { className: 'dsh-im-btn', disabled: busy, onClick: () => run('restart') }, t('restart'))
-              : null,
-          ),
+          state.supported
+            ? h(
+                'div',
+                { className: 'dsh-im-actions' },
+                h('button', { className: 'dsh-im-btn', disabled: busy, onClick: () => run('probe') }, t('refresh')),
+                h('button', { className: 'dsh-im-btn', disabled: busy, onClick: () => run('restart') }, t('restart')),
+              )
+            : null,
         ),
-        probeBlock(state.probe, t),
-        binRow,
-        engineRow,
+        state.supported ? probeBlock(state.probe, t) : null,
+        state.supported ? binRow : null,
+        state.supported ? engineRow : null,
       );
 
       return h(

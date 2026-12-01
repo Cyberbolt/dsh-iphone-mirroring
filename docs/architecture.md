@@ -34,7 +34,9 @@ first, `scripts/vendor-engine.mjs` and `engine.pin.json` pay the second, and the
 What shipping it buys: one install step, a version the tool surface was actually validated against, and
 offline availability. What it must not cost: the ability to run your own engine — an explicit `bin`,
 `MIRROIR_BIN` or `DSH_MIRROIR_BIN` still wins (and a broken one still fails loudly instead of silently
-falling back), and an Intel Mac uses that path because the pinned release is arm64 only.
+falling back). The plugin itself supports Apple Silicon Macs only (`src/engine/platform.ts`):
+`hostSupport()` gates tool registration, the panel names the requirement on any other host, and
+`package.json` declares `os: darwin` / `cpu: arm64` so npm refuses an Intel install.
 
 MCP has no non-MCP transport worth inventing here. The plugin uses the stdio JSON-RPC that the binary
 already exposes and never passes `--yolo`, so upstream `permissions.json` stays enforced.
@@ -72,9 +74,10 @@ and the manifest are produced by `pnpm vendor:engine` from `engine.pin.json`.
 
 Resolution details ([src/engine/bundled.ts](../src/engine/bundled.ts)): a copy that is missing, the
 wrong size for its manifest, not executable (repaired with `chmod 755` when the package store allows
-it), or built for another platform reads as unusable and the chain falls through to an installed
-engine. It never throws: this runs on the startup path, so a broken vendor tree has to become a state
-the panel can explain.
+it), or built for another platform reads as unusable. The host gate decides whether anything runs at
+all: on a Mac that is not Apple Silicon the plugin registers no tools, and the resolution chain is never
+consulted. It never throws: this runs on the startup path, so a broken vendor tree has to become a
+state the panel can explain.
 
 **The engine cannot update itself.** `mirroir-mcp update` infers the install channel from the binary's
 own path (`/Cellar/…`, `/node_modules/mirroir-mcp/…`, `/Claude Extensions/…`); a vendored path matches

@@ -11,6 +11,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebRoute } from '../dsh/contracts.js';
+import type { UnsupportedReason } from '../engine/platform.js';
 import type { BundledStatus } from '../engine/bundled.js';
 import type { EngineSnapshot } from '../engine/engine.js';
 import type { LogEntry, Logger } from '../util/log.js';
@@ -39,7 +40,10 @@ export interface ProbeResult {
 export interface PanelState {
   readonly plugin: string;
   readonly platform: string;
+  readonly arch: string;
   readonly supported: boolean;
+  /** Why this host cannot run the plugin; `null` when it can. */
+  readonly unsupportedReason: UnsupportedReason | null;
   readonly bin: PanelBinary | null;
   /** The engine this package ships with: present, or why it cannot be used. */
   readonly bundled: BundledStatus;

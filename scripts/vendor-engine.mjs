@@ -92,7 +92,16 @@ function short(hex) {
 }
 
 function pinFile() {
-  return readJson(PIN_PATH, 'engine.pin.json');
+  const pin = readJson(PIN_PATH, 'engine.pin.json');
+  // The plugin supports Apple Silicon Macs only, and the host gate refuses
+  // anything else before the engine runs. A pin for another platform would ship
+  // a binary the plugin cannot use, so re-pinning is allowed only for arm64.
+  if (pin.platform !== 'darwin' || pin.arch !== 'arm64') {
+    fail(
+      `engine.pin.json pins ${pin.platform}/${pin.arch}; this plugin supports Apple Silicon (darwin/arm64) only.`,
+    );
+  }
+  return pin;
 }
 
 function binaryPath(pin) {

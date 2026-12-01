@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { adaptDoctorForBundled, parseDoctor, runDoctor, stripAnsi } from './doctor.js';
+import { hostSupport } from '../engine/platform.js';
+import {
+  adaptDoctorForBundled,
+  parseDoctor,
+  runDoctor,
+  stripAnsi,
+  unsupportedDoctor,
+} from './doctor.js';
 
 const SAMPLE = [
   '[startup 21:39:22.533 pid 96986] another process runs /Users/me/.local/bin/mirroir-mcp',
@@ -123,6 +130,31 @@ describe('adaptDoctorForBundled', () => {
     const fixes = adapted.lines.filter((line) => line.level === 'fix');
     expect(fixes).toHaveLength(2);
     for (const line of fixes) expect(line.text).toContain('Update the plugin');
+  });
+});
+
+describe('unsupportedDoctor', () => {
+  it('names Apple Silicon as the requirement on an Intel Mac', () => {
+    const report = unsupportedDoctor(hostSupport('darwin', 'x64'));
+    expect(report.failed).toBe(1);
+    expect(report.ok).toBe(0);
+    expect(report.warned).toBe(0);
+    const failure = report.lines.find((line) => line.level === 'fail');
+    expect(failure?.text).toContain('Apple Silicon');
+    expect(failure?.text).toContain('darwin/x64');
+    const fix = report.lines.find((line) => line.level === 'fix');
+    expect(fix?.text).toContain('Apple Silicon Mac');
+  });
+
+  it('names macOS on another host and offers no install command', () => {
+    const report = unsupportedDoctor(hostSupport('linux', 'arm64'));
+    const text = report.lines.map((line) => line.text).join('\n');
+    expect(report.failed).toBe(1);
+    expect(text).toContain('macOS');
+    expect(text).not.toContain('brew');
+    expect(text).not.toContain('npm');
+    const fix = report.lines.find((line) => line.level === 'fix');
+    expect(fix?.text).toContain('macOS');
   });
 });
 

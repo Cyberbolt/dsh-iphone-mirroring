@@ -28,8 +28,9 @@ DSH 宿主
 `scripts/vendor-engine.mjs` 与 `engine.pin.json` 承担，第三条就是体积本身。
 
 自带换来的是：一步安装、工具面真正验证过的那个版本、离线可用。而它不能换掉的：**用你自己引擎的权利**——
-显式的 `bin` / `MIRROIR_BIN` / `DSH_MIRROIR_BIN` 依然优先（写错也照样报错，不会悄悄回落），Intel 机器因为
-钉住的发布只有 arm64，只能走这条覆盖。
+显式的 `bin` / `MIRROIR_BIN` / `DSH_MIRROIR_BIN` 依然优先（写错也照样报错，不会悄悄回落）。插件自身只支持
+Apple Silicon 的 Mac（`src/engine/platform.ts`）：`hostSupport()` 决定是否注册工具，其它宿主上面板会说明
+要求，`package.json` 的 `os: darwin` / `cpu: arm64` 让 npm 在 Intel 上直接拒绝安装。
 
 MCP 在这里没有值得另造的非 MCP 传输：插件直接用二进制本来就提供的 stdio JSON-RPC，并且永远不传
 `--yolo`，因此上游 `permissions.json` 继续生效。
@@ -62,8 +63,9 @@ MCP 在这里没有值得另造的非 MCP 传输：插件直接用二进制本�
 | `test/engine-pin.test.ts`        | `BUNDLED_VERSION` = pin 版本 = 生成目录基线时用的版本                  |
 
 解析细节（[src/engine/bundled.ts](../../src/engine/bundled.ts)）：副本缺失、字节数与清单不符、没有执行位
-（包管理器允许时用 `chmod 755` 自愈）、或不是本平台构建，都算「不可用」并继续回落到已装引擎。这里永不抛错——
-它跑在启动路径上，坏掉的 vendor 目录必须变成面板能解释的状态。
+（包管理器允许时用 `chmod 755` 自愈）、或不是本平台构建，都算「不可用」。但真正决定跑不跑的是宿主门禁：
+不是 Apple Silicon 的 Mac 上插件不注册任何工具，查找链根本不会被用到。这里永不抛错——它跑在启动路径
+上，坏掉的 vendor 目录必须变成面板能解释的状态。
 
 **引擎不会自己升级。** `mirroir-mcp update` 按二进制自身路径推断安装渠道（`/Cellar/…`、
 `/node_modules/mirroir-mcp/…`、`/Claude Extensions/…`），`vendor/` 匹配不上任何一种，命令会直接拒绝。而有

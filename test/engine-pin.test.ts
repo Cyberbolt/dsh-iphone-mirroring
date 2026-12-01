@@ -15,6 +15,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BUNDLED_VERSION } from '../src/engine/bundled.js';
+import { SUPPORTED_ARCH, SUPPORTED_PLATFORM } from '../src/engine/platform.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 
@@ -56,6 +57,14 @@ describe('engine pin', () => {
     expect(pin.member).toBe(pin.name);
     expect(pin.platform).toBe('darwin');
     expect(pin.arch).toBe('arm64');
+  });
+
+  it('ships for the only host the plugin supports', () => {
+    const manifest = readJson<{ os?: string[]; cpu?: string[] }>('package.json');
+    expect(manifest.os).toEqual([SUPPORTED_PLATFORM]);
+    expect(manifest.cpu).toEqual([SUPPORTED_ARCH]);
+    expect(pin.platform).toBe(SUPPORTED_PLATFORM);
+    expect(pin.arch).toBe(SUPPORTED_ARCH);
   });
 
   it('carries digests that can actually be verified', () => {

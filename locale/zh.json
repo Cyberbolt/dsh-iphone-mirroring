@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "iPhone 镜像",
-    "description": "让 DSH 通过 macOS 的 iPhone 镜像看你的手机屏幕，并在上面点击、输入、滑动、打开应用：15 个 iphone_* 工具（另有 9 个可选）取代 45 个工具的 MCP 服务器。会改动手机的动作可以先走 DSH 审批弹窗，只读调用则直接通过；截图以图片返回，一次调用就回报屏幕上变了什么。需要 macOS 15+ 和已连接的 iPhone 镜像窗口；Apache-2.0 的 mirroir-mcp 引擎随插件内置（Apple Silicon），不用再装一遍，你自己的 mirroir-mcp 仍可覆盖它，macOS 权限授给运行引擎的那个程序。关掉插件会移除这些工具、技能和面板；被它取代的 MCP 行可以在 cordis.patch.yml 里重新启用。",
+    "description": "让 DSH 通过 macOS 的 iPhone 镜像看你的手机屏幕，并在上面点击、输入、滑动、打开应用：15 个 iphone_* 工具（另有 9 个可选）取代 45 个工具的 MCP 服务器。会改动手机的动作可以先走 DSH 审批弹窗，只读调用则直接通过；截图以图片返回，一次调用就回报屏幕上变了什么。需要 Apple Silicon 的 Mac、macOS 15+ 和已连接的 iPhone 镜像窗口（Intel Mac 不支持）；Apache-2.0 的 mirroir-mcp 引擎随插件内置，不用再装一遍，你自己的 mirroir-mcp 仍可覆盖它，macOS 权限授给运行引擎的那个程序。关掉插件会移除这些工具、技能和面板；被它取代的 MCP 行可以在 cordis.patch.yml 里重新启用。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

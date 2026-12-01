@@ -4,9 +4,11 @@
  * `vendor/mirroir-mcp` is an unmodified copy of a pinned upstream release
  * (`engine.pin.json`), fetched by `scripts/vendor-engine.mjs` and verified by
  * its SHA-256 before it is written. Shipping it means a fresh plugin install
- * needs no second install step, while an explicit `bin` still wins and an Intel
- * Mac (the release is Apple Silicon only) falls back to whatever engine is
- * installed there.
+ * needs no second install step, while an explicit `bin` still wins.
+ *
+ * The copy is an Apple Silicon build, and so is the only host the plugin
+ * supports (`src/engine/platform.ts`): on any other host this tree reads as
+ * `unsupported-arch`, and the plugin registers no tools at all.
  *
  * Nothing here throws: this runs on the plugin's startup path, so a broken or
  * absent vendor tree has to become a state the panel can explain, not a crash.
@@ -15,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SUPPORTED_ARCH, SUPPORTED_PLATFORM } from './platform.js';
 
 /**
  * Upstream release vendored into this package.
@@ -23,10 +26,6 @@ import { fileURLToPath } from 'node:url';
  * `test/engine-pin.test.ts`, and with the manifest next to the binary.
  */
 export const BUNDLED_VERSION = '0.53.0';
-
-/** The release the arm64 asset was built for. */
-const BUNDLED_PLATFORM = 'darwin';
-const BUNDLED_ARCH = 'arm64';
 
 export interface BundledManifest {
   readonly name: string;
@@ -188,18 +187,18 @@ export function inspectBundledEngine(options: BundledOptions = {}): BundledStatu
     ...(manifest === undefined ? {} : { manifest }),
   };
 
-  if (platform !== BUNDLED_PLATFORM) {
+  if (platform !== SUPPORTED_PLATFORM) {
     return {
       ...base,
       state: 'unsupported-arch',
       reason: 'the bundled engine runs on macOS only',
     };
   }
-  if (arch !== BUNDLED_ARCH) {
+  if (arch !== SUPPORTED_ARCH) {
     return {
       ...base,
       state: 'unsupported-arch',
-      reason: `the pinned release ships an Apple Silicon (${BUNDLED_ARCH}) build only`,
+      reason: `the pinned release ships an Apple Silicon (${SUPPORTED_ARCH}) build only`,
     };
   }
   let stat: fs.Stats;

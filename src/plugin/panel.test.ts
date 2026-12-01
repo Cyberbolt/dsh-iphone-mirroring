@@ -25,7 +25,9 @@ function state(overrides: Partial<PanelState> = {}): PanelState {
   return {
     plugin: '0.1.0',
     platform: 'darwin',
+    arch: 'arm64',
     supported: true,
+    unsupportedReason: null,
     bin: { path: '/Users/me/.local/bin/mirroir-mcp', source: 'home-local-bin', version: '0.52.0' },
     bundled: {
       state: 'present',
@@ -191,6 +193,23 @@ describe('panel route', () => {
     expect(response.body['engine']).toEqual(ENGINE);
     expect(response.body['bundled']).toMatchObject({ state: 'present', version: '0.53.0' });
     expect(response.body['peers']).toEqual([]);
+  });
+
+  it('carries the host support verdict the card renders', async () => {
+    const { options } = harness({
+      state: async () =>
+        state({
+          supported: false,
+          arch: 'x64',
+          unsupportedReason: 'arch',
+          bin: null,
+          peers: [],
+        }),
+    });
+    const response = await call(options, getRequest());
+    expect(response.body['supported']).toBe(false);
+    expect(response.body['arch']).toBe('x64');
+    expect(response.body['unsupportedReason']).toBe('arch');
   });
 
   it('runs an action and returns the refreshed state', async () => {

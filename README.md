@@ -15,8 +15,9 @@ DSH  ─┬─ iphone_* tools (15 + 9 opt-in) ← this plugin: tool surface, app
 The plugin **ships** the native engine: a pinned, checksum-verified copy of
 [`mirroir-mcp`](https://github.com/jfarcand/mirroir-mcp) in `vendor/` (Apple Silicon, Apache-2.0).
 One install instead of two, at the version this plugin was validated against. An explicit `bin` /
-`MIRROIR_BIN` / `DSH_MIRROIR_BIN` still overrides it with your own engine, and an Intel Mac uses that
-override because the pinned release is arm64 only.
+`MIRROIR_BIN` / `DSH_MIRROIR_BIN` still overrides it with your own engine. The plugin supports Apple
+Silicon Macs only: `package.json` declares `os: darwin` and `cpu: arm64`, so npm refuses an Intel
+install, and a linked checkout registers no tools there.
 
 ## Why a plugin instead of the MCP row
 
@@ -36,8 +37,10 @@ budget is asserted by a unit test, so it cannot drift silently.
 
 ## Requirements
 
-- macOS 15+ with iPhone Mirroring connected (System Settings → Desktop & Dock → iPhone Mirroring)
-- The bundled engine needs an Apple Silicon Mac. On Intel, or if you prefer your own build, install
+- An Apple Silicon Mac running macOS 15+ with iPhone Mirroring connected (System Settings → Desktop &
+  Dock → iPhone Mirroring). Intel Macs are not supported: the bundled engine is an arm64 build and the
+  plugin registers no tools on any other architecture.
+- If you prefer your own build, install
   [`mirroir-mcp`](https://github.com/jfarcand/mirroir-mcp) ≥ 0.52.0 with
   `brew install jfarcand/tap/mirroir-mcp` or `npm install -g mirroir-mcp` (or compile it from source)
   and point `bin` at it. The bundled 0.53.0 is what the tool surface is validated against
@@ -74,6 +77,9 @@ The row inserts with default configuration; override any key under the same `id`
 Lookup order: `bin` → `MIRROIR_BIN` → `DSH_MIRROIR_BIN` → **the bundled copy** →
 `~/.local/bin/mirroir-mcp` → `PATH`.
 
+- **Apple Silicon only**: `package.json` declares `os: darwin` + `cpu: arm64`, so npm refuses to
+  install the package on an Intel Mac. A linked checkout that bypasses that check registers no tools,
+  and the panel names the requirement.
 - **Permissions**: macOS grants Screen Recording and Accessibility to the app that spawns the engine,
   which is DeepSeek Harness — not to the binary's path. A copy inside the plugin therefore needs no
   second grant, and this binary is ad-hoc/linker-signed with no team identifier, so it has no
@@ -248,14 +254,13 @@ it. A new engine process (crash restart, the panel's restart button) starts on t
 
 ## Limitations
 
-- macOS only (iPhone Mirroring has no other host).
+- Apple Silicon macOS only: iPhone Mirroring has no other host, the engine ships as an arm64 build,
+  and Intel Macs are not supported.
 - The upstream exploration pipeline (`list_skills`, `generate_skill`, `classify_screen`,
   `calibrate_component`, compiled replay) is deliberately not surfaced: this plugin ships a DSH skill
   instead. `iphone_raw` can still call those tools for an existing skill repository.
 - The engine's behaviour (OCR accuracy, settle heuristics, keyboard-layout handling) belongs to the
   upstream binary; this plugin cannot change it.
-- The bundled engine is an Apple Silicon build: on an Intel Mac, install or build your own and the
-  bundled copy is skipped.
 - A plugin update that replaces the engine can make macOS ask for Screen Recording again, if it
   recorded the engine's own signature rather than DeepSeek Harness; the health checks say what to
   grant.

@@ -30,6 +30,7 @@ import {
   type BundledStatus,
 } from '../engine/bundled.js';
 import { Engine } from '../engine/engine.js';
+import { hostSupport, unsupportedSentence, type HostSupport } from '../engine/platform.js';
 import { describeError } from '../engine/result.js';
 import { buildToolDefinitions } from '../tools/build.js';
 import { selectSpecs } from '../tools/specs.js';
@@ -37,7 +38,12 @@ import { TargetGuard } from '../tools/target.js';
 import { createLogger, type Logger } from '../util/log.js';
 import { registerApprovalGuard } from './approvals.js';
 import { describeConfig, resolveConfig, type PluginConfig } from './config.js';
-import { adaptDoctorForBundled, runDoctor, type DoctorReport } from './doctor.js';
+import {
+  adaptDoctorForBundled,
+  runDoctor,
+  unsupportedDoctor,
+  type DoctorReport,
+} from './doctor.js';
 import { createPanelRoute, type PanelBinary, type PanelState, type ProbeResult } from './panel.js';
 import { findPeers, type PeerEngine } from './peers.js';
 import { SKILL_DESCRIPTION, SKILL_MANUAL, SKILL_NAME, SKILL_WHEN_TO_USE } from './skill-manual.js';
@@ -94,13 +100,17 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
   }
 
   const version = packageVersion();
-  const supported = process.platform === 'darwin';
+  // The plugin supports Apple Silicon Macs only. The package metadata already
+  // makes npm refuse an Intel install; this gate covers a linked checkout or a
+  // local directory install that bypassed that check.
+  const support = hostSupport();
+  const supported = support.supported;
   // Detected once: the vendor tree cannot change under a running plugin, and
   // the panel reports the same value the engine will use.
   const bundled = detectBundledEngine();
   const bundledStatus = inspectBundledEngine();
   logger.info(
-    `activated v${version} on ${process.platform} with ${JSON.stringify(describeConfig(config))}`,
+    `activated v${version} on ${support.platform}/${support.arch} with ${JSON.stringify(describeConfig(config))}`,
   );
   logger.info(
     bundled === undefined
@@ -181,11 +191,17 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
       `registered ${definitions.length} tools (${definitions.map((tool) => tool.name).join(', ')})`,
     );
   } else {
-    logger.warn('iPhone Mirroring exists only on macOS; no tools were registered.');
+    logger.error(
+      support.reason === 'arch'
+        ? `this plugin supports Apple Silicon Macs only; ${support.platform}/${support.arch} is not supported, so no tools were registered.`
+        : `iPhone Mirroring exists only on macOS; ${support.platform}/${support.arch} is not supported, so no tools were registered.`,
+    );
   }
 
-  registerSkill(ctx, logger);
-  registerPanel(ctx, { config, engine, version, supported, logger, bundled, bundledStatus });
+  // A skill that tells the model to call the iphone_* tools would be a dead end
+  // on a host where they were never registered.
+  if (supported) registerSkill(ctx, logger);
+  registerPanel(ctx, { config, engine, version, support, logger, bundled, bundledStatus });
 }
 
 function registerSkill(ctx: DshContext, logger: Logger): void {
@@ -211,7 +227,7 @@ interface PanelContext {
   readonly config: PluginConfig;
   readonly engine: Engine;
   readonly version: string;
-  readonly supported: boolean;
+  readonly support: HostSupport;
   readonly logger: Logger;
   readonly bundled: BundledEngine | undefined;
   readonly bundledStatus: BundledStatus;
@@ -221,11 +237,15 @@ interface PanelContext {
 const PEERS_TTL_MS = 60_000;
 
 function registerPanel(ctx: DshContext, panel: PanelContext): void {
-  const { config, engine, version, supported, logger, bundled, bundledStatus } = panel;
+  const { config, engine, version, support, logger, bundled, bundledStatus } = panel;
+  const { supported } = support;
 
   let peerCache: readonly PeerEngine[] = [];
   let peersAt = 0;
   const peers = async (): Promise<readonly PeerEngine[]> => {
+    // Nothing runs on an unsupported host, so "another client" is not a finding
+    // there; skipping the scan also keeps the panel off the process table.
+    if (!supported) return [];
     const now = Date.now();
     if (now - peersAt < PEERS_TTL_MS) return peerCache;
     const snapshot = engine.snapshot();
@@ -238,6 +258,9 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
   };
 
   const resolveBinaryPath = async (): Promise<PanelBinary | null> => {
+    // The host gate comes first: never probe (or name) an engine on a Mac where
+    // the plugin did not register a single tool.
+    if (!supported) return null;
     const fromEngine = engine.snapshot().bin;
     if (fromEngine !== undefined) return fromEngine;
     const lookup = lookupBin(config.bin, process.env, os.homedir(), bundled ?? null);
@@ -253,8 +276,10 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
 
   const buildState = async (): Promise<PanelState> => ({
     plugin: version,
-    platform: process.platform,
+    platform: support.platform,
+    arch: support.arch,
     supported,
+    unsupportedReason: support.reason ?? null,
     bin: await resolveBinaryPath(),
     // Read from disk on every poll: it is one `stat`, and it lets a developer
     // who just ran `pnpm vendor:engine` see the result without a restart.
@@ -268,6 +293,7 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
   });
 
   const doctor = async (): Promise<DoctorReport> => {
+    if (!supported) return unsupportedDoctor(support);
     const bin = await resolveBinaryPath();
     if (bin === null) {
       return {
@@ -293,14 +319,26 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
     });
   };
 
-  const copyInstall = (): Promise<void> =>
-    new Promise((resolve, reject) => {
+  const copyInstall = (): Promise<void> => {
+    if (!supported) return Promise.reject(new Error(unsupportedSentence(support)));
+    return new Promise((resolve, reject) => {
       const child = execFile('/usr/bin/pbcopy', [], (error) => {
         if (error !== null) reject(error);
         else resolve();
       });
       child.stdin?.end(installHints().join('\n'));
     });
+  };
+
+  const restart = async (): Promise<void> => {
+    if (!supported) throw new Error(unsupportedSentence(support));
+    await engine.restart();
+  };
+
+  const probe = (): Promise<ProbeResult> => {
+    if (!supported) return Promise.resolve({ ok: false, error: unsupportedSentence(support) });
+    return engine.health();
+  };
 
   ctx.inject(['webServer'], (sub) => {
     const server = sub.get('webServer');
@@ -313,8 +351,8 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
       state: buildState,
       actions: {
         doctor,
-        restart: () => engine.restart(),
-        probe: (): Promise<ProbeResult> => engine.health(),
+        restart,
+        probe,
         copyInstall,
       },
       logger,

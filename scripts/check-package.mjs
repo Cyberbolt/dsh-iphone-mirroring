@@ -47,6 +47,10 @@ if (manifest.type !== 'module') fail('package must be type: module');
 if (manifest.license !== 'MIT') fail('license must be MIT');
 if (manifest.engines?.node === undefined) fail('engines.node is missing');
 if (manifest.engines?.dsh === undefined) fail('engines.dsh is missing');
+if (JSON.stringify(manifest.os) !== JSON.stringify(['darwin']))
+  fail('package.json must declare os: ["darwin"] (Apple Silicon Macs only)');
+if (JSON.stringify(manifest.cpu) !== JSON.stringify(['arm64']))
+  fail('package.json must declare cpu: ["arm64"] (Apple Silicon Macs only)');
 if (manifest.publishConfig?.access !== 'public') fail('publishConfig.access must be public');
 if (manifest.dependencies !== undefined && Object.keys(manifest.dependencies).length > 0) {
   fail('the plugin must stay runtime-dependency free (dependencies present)');
@@ -172,6 +176,10 @@ if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(String(pin.version)))
   fail(`engine.pin.json version ${pin.version} is not semver`);
 if (pin.release !== `v${pin.version}`)
   fail(`engine.pin.json release ${pin.release} does not tag ${pin.version}`);
+if (pin.platform !== 'darwin' || pin.arch !== 'arm64')
+  fail(
+    `engine.pin.json pins ${pin.platform}/${pin.arch}; this plugin supports Apple Silicon (darwin/arm64) only`,
+  );
 if (!String(pin.url).startsWith(`${pin.repository}/releases/download/${pin.release}/`))
   fail('engine.pin.json url does not point into the pinned release');
 if (!/^[0-9a-f]{64}$/.test(String(pin.tarballSha256)))
@@ -259,7 +267,14 @@ for (const file of [
 ]) {
   if (!exists(file)) fail(`${file} is missing`);
 }
-for (const phrase of ['iphone_tap', 'mirroir-mcp', 'cordis.patch.yml', 'bundled', 'vendor/']) {
+for (const phrase of [
+  'iphone_tap',
+  'mirroir-mcp',
+  'cordis.patch.yml',
+  'bundled',
+  'vendor/',
+  'Apple Silicon',
+]) {
   if (!read('README.md').includes(phrase)) fail(`README.md does not mention ${phrase}`);
 }
 const notices = `${read('THIRD_PARTY_NOTICES.md')}\n${read('THIRD_PARTY_NOTICES.zh.md')}`;

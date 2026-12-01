@@ -118,8 +118,9 @@ export type BinLookup =
  * An explicitly configured source (`bin`, `MIRROIR_BIN`, `DSH_MIRROIR_BIN`) is
  * authoritative: a typo there fails with that path instead of silently running
  * a different binary. Otherwise the bundled copy wins, then `~/.local/bin` and
- * `PATH` — an Intel Mac needs its own install, because the pinned release is an
- * Apple Silicon build, and so does anyone who keeps a system-wide engine.
+ * `PATH`, which serve a development checkout that never vendored the engine and
+ * anyone who keeps a system-wide install. The plugin itself only runs on an
+ * Apple Silicon Mac (`src/engine/platform.ts`); this lookup is not the gate.
  */
 export function lookupBin(
   configBin: string | undefined,

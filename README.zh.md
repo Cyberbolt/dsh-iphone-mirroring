@@ -14,7 +14,8 @@ DSH  ─┬─ iphone_* 工具（15 个 + 9 个可选）← 本插件：工具�
 插件**自带**原生引擎：`vendor/` 里是钉住版本、校验过校验和的
 [`mirroir-mcp`](https://github.com/jfarcand/mirroir-mcp) 副本（Apple Silicon，Apache-2.0）。
 装一次就够，用到的是本插件验证过的那个版本。显式的 `bin` / `MIRROIR_BIN` / `DSH_MIRROIR_BIN`
-仍然可以用你自己的引擎覆盖它；Intel 机器只能走这条覆盖，因为钉住的发布只有 arm64。
+仍然可以用你自己的引擎覆盖它。插件只支持 Apple Silicon 的 Mac：`package.json` 声明了 `os: darwin`
+和 `cpu: arm64`，npm 在 Intel 上直接拒绝安装，linked 检出也不注册任何工具。
 
 ## 为什么不直接用 MCP 行
 
@@ -34,9 +35,9 @@ DSH  ─┬─ iphone_* 工具（15 个 + 9 个可选）← 本插件：工具�
 
 ## 环境要求
 
-- macOS 15+，且 iPhone 镜像已连接（系统设置 → 桌面与程序坞 → iPhone 镜像）
-- 自带引擎需要 Apple Silicon 的 Mac。Intel 机器或想用自己那份构建时，装
-  [`mirroir-mcp`](https://github.com/jfarcand/mirroir-mcp) ≥ 0.52.0
+- Apple Silicon 的 Mac，macOS 15+，且 iPhone 镜像已连接（系统设置 → 桌面与程序坞 → iPhone 镜像）。
+  Intel Mac 不支持：自带引擎是 arm64 构建，插件在其它架构上不注册任何工具。
+- 想用自己那份构建时，装 [`mirroir-mcp`](https://github.com/jfarcand/mirroir-mcp) ≥ 0.52.0
   （`brew install jfarcand/tap/mirroir-mcp`、`npm install -g mirroir-mcp`，或从源码编译），
   再用 `bin` 指过去。自带的 0.53.0 正是工具面验证过的版本（`tap.index`、`expect_change`、
   `scroll_to.to_top`、`iphone_clipboard`）；旧引擎上这些调用会直接给出升级指引，而不是一条看不懂的
@@ -67,6 +68,8 @@ DSH  ─┬─ iphone_* 工具（15 个 + 9 个可选）← 本插件：工具�
 
 查找顺序：`bin` → `MIRROIR_BIN` → `DSH_MIRROIR_BIN` → **自带副本** → `~/.local/bin/mirroir-mcp` → `PATH`。
 
+- **只支持 Apple Silicon**：`package.json` 声明 `os: darwin` + `cpu: arm64`，npm 在 Intel 上直接拒绝
+  安装；绕过检查的 linked 检出不注册任何工具，面板会说明原因。
 - **权限**：macOS 把屏幕录制与辅助功能授给拉起引擎的那个 app，也就是 DeepSeek Harness——不是授给
   二进制路径。所以插件内的一份副本不需要再授权一次；何况这个二进制本身是 ad-hoc/linker-signed、
   `TeamIdentifier=not set`，根本没有可迁移的签名身份。如果 macOS 记录的是引擎自身的签名，插件更新替换
@@ -222,11 +225,10 @@ PR 把漂移逐条列出来，而不是悄悄变红或悄悄变绿。另外，�
 
 ## 已知限制
 
-- 只支持 macOS（iPhone 镜像没有别的宿主）。
+- 只支持 Apple Silicon 的 macOS：iPhone 镜像没有别的宿主，引擎是 arm64 构建，Intel Mac 不支持。
 - 上游的探索流水线（`list_skills`、`generate_skill`、`classify_screen`、`calibrate_component`、编译回放）
   刻意不暴露：本插件用 DSH 技能替代。已有技能仓库仍可通过 `iphone_raw` 调用。
 - 引擎行为（OCR 精度、settle 判定、键盘布局处理）属于上游二进制，本插件改不了。
-- 自带引擎是 Apple Silicon 构建：Intel 机器要自己装或自己编译，自带副本会被跳过。
 - 插件更新替换引擎后，如果 macOS 记录的是引擎自身签名，可能会再要求一次屏幕录制授权；面板会说明要给谁。
 - `iphone_clipboard` 需要两端开启 Handoff，并且会覆盖两边的剪贴板。
 - 手机被占用或 Mac 锁屏时镜像会暂停；回包会说明，并让模型等用户处理，而不是反复重试。

@@ -31,6 +31,7 @@ try {
     build: await import('../dist/tools/build.js'),
     surface: await import('../dist/tools/surface.js'),
     target: await import('../dist/tools/target.js'),
+    platform: await import('../dist/engine/platform.js'),
     log: await import('../dist/util/log.js'),
   };
 } catch (error) {
@@ -46,6 +47,15 @@ const { buildToolDefinitions } = modules.build;
 const { classifyScreen } = modules.surface;
 const { TargetGuard } = modules.target;
 const { createLogger } = modules.log;
+const { hostSupport, unsupportedSentence } = modules.platform;
+
+// The plugin supports Apple Silicon Macs only, and so does this check: the
+// bundled engine is an arm64 build and the host gate would register no tools.
+const support = hostSupport();
+if (!support.supported) {
+  console.error(`e2e: ${unsupportedSentence(support)}`);
+  process.exit(1);
+}
 
 const problems = [];
 /**

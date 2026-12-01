@@ -10,6 +10,7 @@
 import { execFile } from 'node:child_process';
 
 import type { BinSource } from '../engine/bin.js';
+import { unsupportedSentence, type HostSupport } from '../engine/platform.js';
 
 export type DoctorLevel = 'ok' | 'warn' | 'fail' | 'fix' | 'info';
 
@@ -139,6 +140,32 @@ export function adaptDoctorForBundled(
     text: 'The bundled engine is replaced when the plugin is updated; the upstream self-update commands do not apply to it.',
   });
   return { ...report, lines };
+}
+
+/**
+ * The health check on a host that cannot run the plugin at all.
+ *
+ * There is no engine to inspect there, and offering the usual install commands
+ * would point an Intel Mac at a download it still could not run. One failure
+ * and one instruction are the whole report.
+ */
+export function unsupportedDoctor(support: HostSupport): DoctorReport {
+  return {
+    ok: 0,
+    warned: 0,
+    failed: 1,
+    lines: [
+      { level: 'fail', text: unsupportedSentence(support) },
+      {
+        level: 'fix',
+        text:
+          support.reason === 'arch'
+            ? 'Run the plugin on an Apple Silicon Mac.'
+            : 'Run the plugin on macOS.',
+      },
+    ],
+    raw: '',
+  };
 }
 
 /** Run the upstream doctor and parse it. Never throws: failures become findings. */
