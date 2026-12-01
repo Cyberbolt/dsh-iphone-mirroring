@@ -22,9 +22,11 @@ permissions:
   contents: write
   pull-requests: write
 
-env:
-  DRIFT_FILE: ${{ runner.temp }}/engine-drift.txt
-
+# The drift report is written by one step and read by a later one, at
+# "$RUNNER_TEMP/engine-drift.txt". It is deliberately not an `env:` entry: the
+# `runner` context is not available in workflow-level or job-level `env`, so
+# `DRIFT_FILE: ${{ runner.temp }}/...` would make this whole file an invalid
+# workflow. `RUNNER_TEMP` is a default variable that every step already has.
 jobs:
   vendor:
     runs-on: macos-14
@@ -69,8 +71,9 @@ jobs:
         if: steps.latest.outputs.behind == 'true'
         run: |
           set -euo pipefail
-          node scripts/sync-upstream.mjs --check > "$DRIFT_FILE" 2>&1 || true
-          cat "$DRIFT_FILE"
+          drift="$RUNNER_TEMP/engine-drift.txt"
+          node scripts/sync-upstream.mjs --check > "$drift" 2>&1 || true
+          cat "$drift"
 
       - name: Regenerate the catalogue baseline
         if: steps.latest.outputs.behind == 'true'
@@ -104,7 +107,7 @@ jobs:
             echo "Catalogue drift:"
             echo
             echo '```'
-            cat "$DRIFT_FILE"
+            cat "$RUNNER_TEMP/engine-drift.txt"
             echo '```'
             echo
             echo "Review the upstream release notes and licence before merging. \`pnpm check:publish\` passed on this branch, and the binary itself is fetched by \`pnpm vendor:engine\` (not committed)."
