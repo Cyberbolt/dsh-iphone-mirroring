@@ -51,19 +51,41 @@ window.__ModuleLoader__.load({
       stateCrashLoop: 'stopped after repeated failures',
       stateClosed: 'stopped',
       binTitle: 'Engine binary',
-      binMissing: 'mirroir-mcp was not found. Install it, then press “Check again”.',
+      binMissing:
+        'No engine is available: the bundled copy is missing and no mirroir-mcp was found. Reinstall the plugin, or install the engine yourself.',
       binOutdated: 'Older than the validated version; some tools may differ.',
       binSourceConfig: 'from plugin config',
       binSourceEnv: 'from MIRROIR_BIN',
       binSourceDshEnv: 'from DSH_MIRROIR_BIN',
       binSourceHome: 'from ~/.local/bin',
       binSourcePath: 'from PATH',
+      binSourceBundled: 'shipped with this plugin',
+      bundledTitle: 'Bundled engine',
+      bundledPresent: 'mirroir %v · sha256 %s · Apache-2.0',
+      bundledUpdates: 'It is replaced when the plugin is updated; the upstream self-update commands do not apply.',
+      bundledStale:
+        'This copy is %v but the plugin expects %e: run `pnpm vendor:engine` in a development checkout, or reinstall the plugin.',
+      bundledMissing:
+        'This install has no bundled engine (a development checkout that never ran `pnpm vendor:engine`).',
+      bundledArch:
+        'The bundled engine is an Apple Silicon build, so this Mac needs its own mirroir-mcp (or a build from source).',
+      bundledUnusable: 'The bundled engine cannot be used: %v',
+      bundledOverride:
+        '`bin`, MIRROIR_BIN or DSH_MIRROIR_BIN still override it with your own engine.',
+      peersTitle: 'Other mirroir clients',
+      peerSame: 'pid %v · this install',
+      peerDiff: 'pid %v · %s · another install',
+      peerPath: 'pid %v · %s',
+      peerUnknown: 'pid %v',
+      peersHint:
+        'Two clients can drive one phone; keep one writer. A different engine install does not share the engine’s own lock.',
       engineTitle: 'Engine',
       engineProtocol: 'protocol %v',
       engineServer: 'mirroir %v',
       engineRestarts: '%n restart(s) in the last minute',
       engineLastError: 'last error: %v',
-      concurrency: 'Another mirroir client is running too (for example an MCP row). Two writers can fight over the phone; disable one of them.',
+      concurrency:
+        'Another client runs this same engine path too (for example an MCP row). Two writers can fight over the phone; disable one of them.',
       configTitle: 'Configuration',
       configSurface: 'surface: %v',
       configApprovals: 'approvals: %v',
@@ -102,19 +124,37 @@ window.__ModuleLoader__.load({
       stateCrashLoop: '反复失败后已停止',
       stateClosed: '已停止',
       binTitle: '引擎程序',
-      binMissing: '找不到 mirroir-mcp。装好之后点「重新检查」。',
+      binMissing:
+        '没有可用的引擎：插件自带的那份不在了，也没找到 mirroir-mcp。重装插件，或自己装一个引擎。',
       binOutdated: '比验证过的版本旧，个别工具可能不同。',
       binSourceConfig: '来自插件配置',
       binSourceEnv: '来自 MIRROIR_BIN',
       binSourceDshEnv: '来自 DSH_MIRROIR_BIN',
       binSourceHome: '来自 ~/.local/bin',
       binSourcePath: '来自 PATH',
+      binSourceBundled: '随插件自带',
+      bundledTitle: '自带引擎',
+      bundledPresent: 'mirroir %v · sha256 %s · Apache-2.0',
+      bundledUpdates: '它随插件更新而被替换，上游的自更新命令对它不适用。',
+      bundledStale:
+        '这份是 %v，插件期望 %e：在开发检出里跑 `pnpm vendor:engine`，或重装插件。',
+      bundledMissing: '这个安装里没有自带引擎（开发检出，还没跑过 `pnpm vendor:engine`）。',
+      bundledArch:
+        '自带引擎是 Apple Silicon 构建，这台 Mac 需要自己的 mirroir-mcp（或从源码编译一份）。',
+      bundledUnusable: '自带引擎不可用：%v',
+      bundledOverride: '`bin`、MIRROIR_BIN、DSH_MIRROIR_BIN 仍然可以用你自己的引擎覆盖它。',
+      peersTitle: '其他 mirroir 客户端',
+      peerSame: 'pid %v · 同一份安装',
+      peerDiff: 'pid %v · %s · 另一份安装',
+      peerPath: 'pid %v · %s',
+      peerUnknown: 'pid %v',
+      peersHint: '两个客户端能同时驱动一台手机，只保留一个写手；另一份引擎安装不共用引擎自己的锁。',
       engineTitle: '引擎',
       engineProtocol: '协议 %v',
       engineServer: 'mirroir %v',
       engineRestarts: '最近一分钟重启 %n 次',
       engineLastError: '上次错误：%v',
-      concurrency: '还有另一个 mirroir 客户端在跑（例如 MCP 行）。两个写手会抢同一台手机，关掉其中一个。',
+      concurrency: '还有另一个客户端在用同一个引擎路径（例如 MCP 行）。两个写手会抢同一台手机，关掉其中一个。',
       configTitle: '配置',
       configSurface: '回读：%v',
       configApprovals: '审批：%v',
@@ -280,10 +320,82 @@ window.__ModuleLoader__.load({
         config: 'binSourceConfig',
         env: 'binSourceEnv',
         'dsh-env': 'binSourceDshEnv',
+        bundled: 'binSourceBundled',
         'home-local-bin': 'binSourceHome',
         path: 'binSourcePath',
       };
       return t(map[source] || 'binSourceHome');
+    }
+
+    function peersNote(state, t) {
+      const peers = state.peers || [];
+      if (peers.length === 0) return null;
+      const parts = peers.map((peer) =>
+        peer.sameInstall === true
+          ? format(t('peerSame'), { v: peer.pid })
+          : peer.sameInstall === false
+            ? format(t('peerDiff'), { v: peer.pid, s: peer.path || '?' })
+            : peer.path
+              ? format(t('peerPath'), { v: peer.pid, s: peer.path })
+              : format(t('peerUnknown'), { v: peer.pid }),
+      );
+      return h(
+        'div',
+        { className: 'dsh-im-note', 'data-tone': 'err' },
+        t('peersTitle') + ' · ' + parts.join(' · ') + '. ' + t('peersHint'),
+      );
+    }
+
+    function bundledBlockFor(state, t) {
+      const bundled = state.bundled;
+      if (!bundled) return null;
+      const manifest = bundled.manifest || {};
+      const version = bundled.version || '?';
+      const sha = manifest.binarySha256 ? String(manifest.binarySha256).slice(0, 12) + '…' : '—';
+      const text =
+        bundled.state === 'present'
+          ? format(t('bundledPresent'), { v: version, s: sha })
+          : bundled.state === 'missing'
+            ? t('bundledMissing')
+            : bundled.state === 'unsupported-arch'
+              ? t('bundledArch')
+              : format(t('bundledUnusable'), { v: bundled.reason || 'unknown' });
+      const dot = bundled.state === 'present' ? (bundled.stale ? 'warn' : 'ready') : 'warn';
+      return h(
+        'div',
+        { className: 'dsh-im-card' },
+        h(
+          'div',
+          { className: 'dsh-im-row' },
+          h('span', { className: 'dsh-im-dot', 'data-s': dot }),
+          h(
+            'div',
+            { className: 'dsh-im-main' },
+            h('div', { className: 'dsh-im-title' }, t('bundledTitle')),
+            h('div', { className: 'dsh-im-sub' }, text),
+            manifest.url
+              ? h(
+                  'div',
+                  { className: 'dsh-im-sub' },
+                  h(
+                    'a',
+                    { href: manifest.url, target: '_blank', rel: 'noopener noreferrer' },
+                    'mirroir-mcp ' + version + ' (Apache-2.0)',
+                  ),
+                )
+              : null,
+            bundled.stale
+              ? h(
+                  'p',
+                  { className: 'dsh-im-hint' },
+                  format(t('bundledStale'), { v: version, e: bundled.expected || version }),
+                )
+              : null,
+            h('p', { className: 'dsh-im-hint' }, t('bundledUpdates')),
+            h('p', { className: 'dsh-im-hint' }, t('bundledOverride')),
+          ),
+        ),
+      );
     }
 
     function Page({ t }) {
@@ -471,6 +583,8 @@ window.__ModuleLoader__.load({
         'div',
         { className: 'dsh-im' },
         statusCard,
+        peersNote(state, t),
+        bundledBlockFor(state, t),
         doctorBlock,
         configRow,
         logBlock,

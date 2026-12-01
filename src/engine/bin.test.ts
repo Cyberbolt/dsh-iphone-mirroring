@@ -1,14 +1,16 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFakeBin, type FakeBin } from '../../test/helpers/fake-bin.js';
 import {
+  BUNDLED_VERSION,
   MINIMUM_VERSION,
   candidates,
   compareVersions,
   isAtLeast,
   lookupBin,
+  missingEngineHint,
   parseVersion,
   probeVersion,
 } from './bin.js';
@@ -67,7 +69,7 @@ describe('lookupBin', () => {
     const file = path.join(localBin, 'mirroir-mcp');
     writeFileSync(file, '#!/bin/sh\nexit 0\n');
     chmodSync(file, 0o755);
-    expect(lookupBin(undefined, { PATH: '' }, home)).toEqual({
+    expect(lookupBin(undefined, { PATH: '' }, home, null)).toEqual({
       status: 'found',
       bin: { path: file, source: 'home-local-bin' },
     });
@@ -78,7 +80,10 @@ describe('lookupBin', () => {
     const file = path.join(home, '.local', 'bin');
     mkdirSync(file, { recursive: true });
     writeFileSync(path.join(file, 'mirroir-mcp'), 'not executable');
-    expect(lookupBin(undefined, { PATH: '' }, home)).toEqual({ status: 'missing', explicit: null });
+    expect(lookupBin(undefined, { PATH: '' }, home, null)).toEqual({
+      status: 'missing',
+      explicit: null,
+    });
   });
 
   it('treats an explicit path as authoritative instead of falling back', () => {
@@ -88,10 +93,74 @@ describe('lookupBin', () => {
     const file = path.join(localBin, 'mirroir-mcp');
     writeFileSync(file, '#!/bin/sh\nexit 0\n');
     chmodSync(file, 0o755);
-    expect(lookupBin('/opt/missing/mirroir-mcp', { PATH: '' }, home)).toEqual({
+    expect(lookupBin('/opt/missing/mirroir-mcp', { PATH: '' }, home, null)).toEqual({
       status: 'missing',
       explicit: { path: '/opt/missing/mirroir-mcp', source: 'config' },
     });
+  });
+});
+
+describe('bundled engine', () => {
+  it('prefers the copy that ships with the plugin over an installed one', () => {
+    const home = makeDir();
+    const localBin = path.join(home, '.local', 'bin');
+    fs.mkdirSync(localBin, { recursive: true });
+    const installed = makeExecutable(localBin);
+    const bundledPath = makeExecutable(makeDir());
+    const lookup = lookupBin(undefined, { PATH: '' }, home, {
+      path: bundledPath,
+      version: BUNDLED_VERSION,
+    });
+    expect(lookup).toEqual({ status: 'found', bin: { path: bundledPath, source: 'bundled' } });
+    expect(installed).not.toBe(bundledPath);
+  });
+
+  it('still lets an explicit path override the bundled copy', () => {
+    const bundledPath = makeExecutable(makeDir());
+    const configured = makeExecutable(makeDir(), 'my-mirroir');
+    expect(
+      lookupBin(configured, { PATH: '' }, makeDir(), { path: bundledPath, version: '0.53.0' }),
+    ).toEqual({ status: 'found', bin: { path: configured, source: 'config' } });
+  });
+
+  it('keeps a broken explicit path authoritative even with a bundled copy present', () => {
+    const bundledPath = makeExecutable(makeDir());
+    expect(
+      lookupBin('/opt/missing/mirroir-mcp', { PATH: '' }, makeDir(), {
+        path: bundledPath,
+        version: '0.53.0',
+      }),
+    ).toEqual({
+      status: 'missing',
+      explicit: { path: '/opt/missing/mirroir-mcp', source: 'config' },
+    });
+  });
+
+  it('falls through when the bundled copy is not executable', () => {
+    const home = makeDir();
+    const localBin = path.join(home, '.local', 'bin');
+    fs.mkdirSync(localBin, { recursive: true });
+    const installed = makeExecutable(localBin);
+    const notExecutable = path.join(makeDir(), 'mirroir-mcp');
+    fs.writeFileSync(notExecutable, 'no execute bit');
+    expect(
+      lookupBin(undefined, { PATH: '' }, home, { path: notExecutable, version: '0.53.0' }),
+    ).toEqual({ status: 'found', bin: { path: installed, source: 'home-local-bin' } });
+  });
+
+  it('reports nothing when neither the bundled copy nor an install is usable', () => {
+    expect(lookupBin(undefined, { PATH: '' }, makeDir(), null)).toEqual({
+      status: 'missing',
+      explicit: null,
+    });
+  });
+
+  it('names the bundled engine and every fallback in the missing hint', () => {
+    const hint = missingEngineHint();
+    expect(hint).toContain('ships with this plugin');
+    expect(hint).toContain('vendor:engine');
+    expect(hint).toContain('brew install jfarcand/tap/mirroir-mcp');
+    expect(hint).toContain('npm install -g mirroir-mcp');
   });
 });
 

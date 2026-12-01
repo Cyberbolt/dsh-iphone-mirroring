@@ -88,6 +88,8 @@ export interface ToolDeps {
   readonly deltaMax: number;
   readonly advancedTools: boolean;
   readonly logger: Logger;
+  /** Provenance of the bundled engine, when this plugin is running it. */
+  readonly bundledEngine?: { readonly version: string; readonly sha256?: string };
   /** Admit one decoded image and return its durable attachment reference. */
   readonly saveImage?: (
     bytes: Uint8Array,
@@ -193,7 +195,13 @@ async function runSpec(
   }
 
   return {
-    text: joinSections(boundText(payload.text), targetNote(spec, deps), surface, imageNote),
+    text: joinSections(
+      boundText(payload.text),
+      engineNote(spec, deps),
+      targetNote(spec, deps),
+      surface,
+      imageNote,
+    ),
     ...(imageRef === undefined ? {} : { image: imageRef }),
   };
 }
@@ -305,6 +313,25 @@ function assertCuratedTarget(spec: ToolSpec, deps: ToolDeps): void {
   }
 }
 
+/**
+ * Which engine answered, for `iphone_status` only.
+ *
+ * The plugin usually runs the copy it ships, and that changes what an upgrade
+ * answer means: a parameter the engine does not know is fixed by updating the
+ * plugin, not by `brew upgrade`. Naming the source once here keeps those later
+ * answers honest without putting a path into every reply.
+ */
+function engineNote(spec: ToolSpec, deps: ToolDeps): string | undefined {
+  if (spec.name !== 'iphone_status') return undefined;
+  const bin = deps.engine.snapshot().bin;
+  if (bin === undefined) return undefined;
+  const version = bin.version ?? 'unknown version';
+  if (bin.source !== 'bundled') return `Engine: mirroir ${version} from ${bin.source}.`;
+  const sha = deps.bundledEngine?.sha256;
+  const digest = sha === undefined ? '' : `, sha256 ${sha.slice(0, 12)}…`;
+  return `Engine: mirroir ${version} bundled with this plugin${digest}. It updates with the plugin, not on its own.`;
+}
+
 /** Tell the model when it is talking to a target other than the iPhone. */
 function targetNote(spec: ToolSpec, deps: ToolDeps): string | undefined {
   if (spec.name !== 'iphone_status') return undefined;
@@ -352,10 +379,23 @@ async function assertUpstreamSupports(
       'param-unsupported',
       `The installed mirroir-mcp does not accept ${unsupported.map((key) => `\`${key}\``).join(', ')} on \`${upstream}\`.`,
       {
-        hint: `Supported: ${[...allowed].join(', ')}. Upgrade with \`brew upgrade mirroir-mcp\` or \`npm install -g mirroir-mcp@latest\` for newer parameters.`,
+        hint: upgradeHint([...allowed], deps),
       },
     ),
   );
+}
+
+/**
+ * Where to get an engine that knows a newer parameter. The shipped copy cannot
+ * be upgraded on its own — `mirroir-mcp update` cannot tell its install channel
+ * from a vendored path — so that case points at the plugin instead.
+ */
+function upgradeHint(allowed: readonly string[], deps: ToolDeps): string {
+  const supported = `Supported: ${allowed.join(', ')}.`;
+  if (deps.engine.snapshot().bin?.source === 'bundled') {
+    return `${supported} Upgrade with a newer dsh-iphone-mirroring release, which brings a newer bundled engine.`;
+  }
+  return `${supported} Upgrade with \`brew upgrade mirroir-mcp\` or \`npm install -g mirroir-mcp@latest\` for newer parameters.`;
 }
 
 /** The declared parameter names of an upstream tool, when it declares any. */

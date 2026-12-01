@@ -6,6 +6,7 @@
 
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import type {
   AttachmentsService,
   DshContext,
@@ -14,7 +15,20 @@ import type {
   SkillsService,
   WebServerService,
 } from '../dsh/contracts.js';
-import { installHints, isAtLeast, lookupBin, probeVersion } from '../engine/bin.js';
+import {
+  installHints,
+  isAtLeast,
+  lookupBin,
+  missingEngineHint,
+  probeVersion,
+  type BinSource,
+} from '../engine/bin.js';
+import {
+  detectBundledEngine,
+  inspectBundledEngine,
+  type BundledEngine,
+  type BundledStatus,
+} from '../engine/bundled.js';
 import { Engine } from '../engine/engine.js';
 import { describeError } from '../engine/result.js';
 import { buildToolDefinitions } from '../tools/build.js';
@@ -23,8 +37,9 @@ import { TargetGuard } from '../tools/target.js';
 import { createLogger, type Logger } from '../util/log.js';
 import { registerApprovalGuard } from './approvals.js';
 import { describeConfig, resolveConfig, type PluginConfig } from './config.js';
-import { runDoctor, type DoctorReport } from './doctor.js';
+import { adaptDoctorForBundled, runDoctor, type DoctorReport } from './doctor.js';
 import { createPanelRoute, type PanelBinary, type PanelState, type ProbeResult } from './panel.js';
+import { findPeers, type PeerEngine } from './peers.js';
 import { SKILL_DESCRIPTION, SKILL_MANUAL, SKILL_NAME, SKILL_WHEN_TO_USE } from './skill-manual.js';
 
 export const PLUGIN_NAME = 'dsh-iphone-mirroring';
@@ -80,8 +95,17 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
 
   const version = packageVersion();
   const supported = process.platform === 'darwin';
+  // Detected once: the vendor tree cannot change under a running plugin, and
+  // the panel reports the same value the engine will use.
+  const bundled = detectBundledEngine();
+  const bundledStatus = inspectBundledEngine();
   logger.info(
     `activated v${version} on ${process.platform} with ${JSON.stringify(describeConfig(config))}`,
+  );
+  logger.info(
+    bundled === undefined
+      ? `bundled engine: ${bundledStatus.state}${bundledStatus.reason === undefined ? '' : ` (${bundledStatus.reason})`}`
+      : `bundled engine: mirroir ${bundled.version} at ${bundled.path}`,
   );
 
   const engine = new Engine({
@@ -91,6 +115,7 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
     startTimeoutMs: config.startTimeoutMs,
     maxRestarts: config.maxRestarts,
     logger,
+    ...(bundled === undefined ? {} : { bundled }),
   });
   ctx.effect(
     () => () => {
@@ -132,6 +157,16 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
       advancedTools: config.advancedTools,
       logger,
       saveImage,
+      ...(bundled === undefined
+        ? {}
+        : {
+            bundledEngine: {
+              version: bundled.version,
+              ...(bundledStatus.manifest?.binarySha256 === undefined
+                ? {}
+                : { sha256: bundledStatus.manifest.binarySha256 }),
+            },
+          }),
     });
     for (const definition of definitions) {
       ctx.effect(() => ctx.tools.register(definition), `${PLUGIN_NAME}: ${definition.name}`);
@@ -150,7 +185,7 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
   }
 
   registerSkill(ctx, logger);
-  registerPanel(ctx, { config, engine, version, supported, logger });
+  registerPanel(ctx, { config, engine, version, supported, logger, bundled, bundledStatus });
 }
 
 function registerSkill(ctx: DshContext, logger: Logger): void {
@@ -178,15 +213,34 @@ interface PanelContext {
   readonly version: string;
   readonly supported: boolean;
   readonly logger: Logger;
+  readonly bundled: BundledEngine | undefined;
+  readonly bundledStatus: BundledStatus;
 }
 
+/** How long a peer scan is reused; the card polls every 5 s. */
+const PEERS_TTL_MS = 60_000;
+
 function registerPanel(ctx: DshContext, panel: PanelContext): void {
-  const { config, engine, version, supported, logger } = panel;
+  const { config, engine, version, supported, logger, bundled, bundledStatus } = panel;
+
+  let peerCache: readonly PeerEngine[] = [];
+  let peersAt = 0;
+  const peers = async (): Promise<readonly PeerEngine[]> => {
+    const now = Date.now();
+    if (now - peersAt < PEERS_TTL_MS) return peerCache;
+    const snapshot = engine.snapshot();
+    peerCache = await findPeers({
+      ...(snapshot.pid === undefined ? {} : { ownPid: snapshot.pid }),
+      ...(snapshot.bin === undefined ? {} : { ownBinary: snapshot.bin.path }),
+    });
+    peersAt = now;
+    return peerCache;
+  };
 
   const resolveBinaryPath = async (): Promise<PanelBinary | null> => {
     const fromEngine = engine.snapshot().bin;
     if (fromEngine !== undefined) return fromEngine;
-    const lookup = lookupBin(config.bin);
+    const lookup = lookupBin(config.bin, process.env, os.homedir(), bundled ?? null);
     if (lookup.status === 'missing') return null;
     const probe = await probeVersion(lookup.bin.path, 10_000);
     return {
@@ -202,6 +256,10 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
     platform: process.platform,
     supported,
     bin: await resolveBinaryPath(),
+    // Read from disk on every poll: it is one `stat`, and it lets a developer
+    // who just ran `pnpm vendor:engine` see the result without a restart.
+    bundled: inspectBundledEngine(),
+    peers: await peers(),
     engine: engine.snapshot(),
     config: describeConfig(config),
     installHints: installHints(),
@@ -219,14 +277,20 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
         lines: [
           {
             level: 'fail',
-            text: 'mirroir-mcp was not found. Install it, then check again.',
+            text: 'No engine is available: the bundled copy is missing and no mirroir-mcp was found.',
           },
-          { level: 'fix', text: installHints().join('   or   ') },
+          { level: 'fix', text: 'Reinstall or update the plugin to restore its bundled engine.' },
+          { level: 'fix', text: `Otherwise install one: ${installHints().join('   or   ')}` },
+          { level: 'info', text: missingEngineHint() },
         ],
         raw: '',
       };
     }
-    return runDoctor(bin.path);
+    const report = await runDoctor(bin.path);
+    return adaptDoctorForBundled(report, {
+      source: bin.source as BinSource,
+      version: bundledStatus.version,
+    });
   };
 
   const copyInstall = (): Promise<void> =>

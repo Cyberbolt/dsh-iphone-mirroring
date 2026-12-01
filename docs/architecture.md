@@ -13,16 +13,28 @@ DSH host
    ├─ panel route + doctor                src/plugin/panel.ts · doctor.ts
    └─ Engine                              src/engine/engine.ts
       └─ McpStdioClient                   src/engine/client.ts  (NDJSON JSON-RPC 2.0)
-         └─ spawn `mirroir-mcp` (lazy, one child)
+         └─ spawn `mirroir-mcp` (bundled, lazy, one child)
 ```
 
-## Why the engine is a separate process
+## Why the engine is a bundled child process
 
-`mirroir-mcp` is a signed Swift executable whose macOS permissions (Screen Recording, Accessibility)
-belong to the app that spawns it. Re-implementing that layer in the plugin would mean owning TCC
-re-authorization, OCR heuristics and device behaviour. The plugin therefore only _finds_ the installed
-binary and speaks its wire protocol. In return: no vendored binary, no second release pipeline, and the
-user's existing permission grant keeps working.
+`mirroir-mcp` owns screen capture, Vision OCR, accessibility-driven input and the device behaviour.
+Re-implementing that in TypeScript would mean owning TCC re-authorization and every OCR heuristic, so
+the plugin keeps it as a child process and only speaks its wire protocol.
+
+It **ships** that child: `vendor/mirroir-mcp` is an unmodified copy of a pinned upstream release
+(`src/engine/bundled.ts`, `engine.pin.json`). The plugin used to locate an installed binary instead,
+justified by the claim that a copy inside the package "would need re-authorization". That claim was
+wrong on both counts: macOS attributes Screen Recording / Accessibility to the app that spawns the
+engine — DeepSeek Harness — not to the binary's path, and this binary is ad-hoc and linker-signed with
+`TeamIdentifier=not set`, so it has no signature identity to move. The real cost of shipping it is
+redistribution, a second release cadence and ~3 MB in the tarball; `THIRD_PARTY_NOTICES.md` pays the
+first, `scripts/vendor-engine.mjs` and `engine.pin.json` pay the second, and the tarball pays the third.
+
+What shipping it buys: one install step, a version the tool surface was actually validated against, and
+offline availability. What it must not cost: the ability to run your own engine — an explicit `bin`,
+`MIRROIR_BIN` or `DSH_MIRROIR_BIN` still wins (and a broken one still fails loudly instead of silently
+falling back), and an Intel Mac uses that path because the pinned release is arm64 only.
 
 MCP has no non-MCP transport worth inventing here. The plugin uses the stdio JSON-RPC that the binary
 already exposes and never passes `--yolo`, so upstream `permissions.json` stays enforced.
@@ -40,7 +52,36 @@ already exposes and never passes `--yolo`, so upstream `permissions.json` stays 
   More than `maxRestarts` failed _starts_ in a minute moves the engine to `crash-loop`: it stops
   retrying and the panel's restart button becomes the way out.
 - **Explicit binary wins**: `bin` / `MIRROIR_BIN` / `DSH_MIRROIR_BIN` are authoritative; a typo fails
-  with that path instead of silently running another binary (which would move the permission grant).
+  with that path instead of silently running another binary. Everything else falls back to the bundled
+  copy, then `~/.local/bin`, then `PATH` (`src/engine/bin.ts`).
+
+## Bundled engine
+
+`vendor/` holds three things: the binary, `engine.json` (the manifest the panel reads: version, digest,
+bytes, source URL, licence) and the upstream `LICENSE`. Only the licence text is committed; the binary
+and the manifest are produced by `pnpm vendor:engine` from `engine.pin.json`.
+
+| Step                             | What it guarantees                                                                             |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `engine.pin.json`                | the release, asset, tarball SHA-256, binary SHA-256 and licence are pinned in review           |
+| `scripts/vendor-engine.mjs`      | the download matches the pin _and_ the release's `SHA256SUMS` before a byte lands in `vendor/` |
+| `check-package --require-vendor` | a package that would ship without the engine cannot be published                               |
+| `prepack`                        | same check on every pack; a cache hit needs no network                                         |
+| panel                            | version, digest and source URL of the copy in use, plus why it is unusable when it is          |
+| `test/engine-pin.test.ts`        | `BUNDLED_VERSION` = pin version = the version the catalogue baseline was generated from        |
+
+Resolution details ([src/engine/bundled.ts](../src/engine/bundled.ts)): a copy that is missing, the
+wrong size for its manifest, not executable (repaired with `chmod 755` when the package store allows
+it), or built for another platform reads as unusable and the chain falls through to an installed
+engine. It never throws: this runs on the startup path, so a broken vendor tree has to become a state
+the panel can explain.
+
+**The engine cannot update itself.** `mirroir-mcp update` infers the install channel from the binary's
+own path (`/Cellar/…`, `/node_modules/mirroir-mcp/…`, `/Claude Extensions/…`); a vendored path matches
+none of them and the command refuses. `doctor` still prints "run `mirroir-mcp update`" when a newer
+release exists, so `adaptDoctorForBundled` rewrites that line to "update the plugin" and appends one
+note saying the engine is replaced with the plugin (`src/plugin/doctor.ts`). The panel shows the same
+fact on its own card.
 
 ## Tool surface
 
@@ -138,12 +179,27 @@ prompts, so exploring with `iphone_raw` stays cheap. Recording is the deliberate
 calls it read-only because it does not touch the phone, but it writes a `.mov` on the Mac, so
 `start_recording`/`stop_recording` always ask. A catalogue that cannot be read fails closed (asks).
 
+## Two clients, one phone
+
+The engine warns on stderr when another process runs _the same binary path_. Shipping the engine makes
+the cross-path case ordinary: a bundled copy and the user's Homebrew install are two paths, so neither
+side of that warning sees the other and both can drive the phone. `src/plugin/peers.ts` therefore reads
+the process table (`/bin/ps -axo pid=,command=`): keep the lines whose argv[0] is named `mirroir-mcp`
+(or its `mirroir` alias), drop one-shot `doctor`/`update` runs, drop this plugin's own child (its PID
+lives in the engine snapshot), and compare the peer's path with ours to tell "this install" from
+"another install". Two honest fallbacks: when `ps` cannot be spawned (a sandboxed host answers EPERM),
+the engine's run locks (`~/.mirroir-mcp/run/<pid>`, which upstream populates when it isolates a copy)
+are scanned instead — that can only see fewer peers; and when neither source works the answer is "no
+peers". A false alarm is worse than a missed one here: this feeds a warning, not a lock. Results are
+cached for a minute because the card polls every five seconds.
+
 ## Panel and its trust boundary
 
 `webServer.register({ kind: 'exact', path: '/dsh-iphone-mirroring/panel', handler })` serves JSON to
 the plugin card. The handler refuses anything that is not a loopback peer with a loopback `Host`, and
 a cross-site `Origin`; POST bodies must be JSON under 4 KiB. Actions are limited to: run `doctor`,
-probe the connection, restart the engine, copy the install command.
+probe the connection, restart the engine, copy the install command. The state it returns adds the
+bundled engine's status and the peer scan to what the engine reports.
 
 ## Host contracts
 
@@ -159,8 +215,14 @@ throw-away `HOME` whose `permissions.json` allows every tool, so the catalogue i
 developer's own permissions). It records names, parameters, required flags, the read-only annotation and
 the description length. `pnpm test` fails when a curated tool calls a tool or argument the baseline does
 not list; `pnpm check:upstream` re-probes the installed engine and fails on added/removed tools, changed
-parameters, required flags, annotations or engine version; `.github/workflows/upstream.yml` runs that
-weekly against the latest release.
+parameters, required flags, annotations or engine version.
+
+The baseline's `server.version` must equal `engine.pin.json`'s `version` and `BUNDLED_VERSION`
+(`test/engine-pin.test.ts`, `scripts/check-package.mjs`), so "validated against" cannot quietly mean
+two different engines. `.github/workflows/upstream.yml` runs weekly on an arm64 runner: when upstream
+publishes a newer release it re-pins (`vendor-engine.mjs --bump`), regenerates the baseline, and opens
+a pull request whose body lists the drift — a reviewed commit instead of a red build or a silent
+green.
 
 ## Extending the engine
 

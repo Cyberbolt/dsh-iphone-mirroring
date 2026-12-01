@@ -1,0 +1,23 @@
+{
+  "name": "mirroir-mcp",
+  "version": "0.53.0",
+  "repository": "https://github.com/jfarcand/mirroir-mcp",
+  "release": "v0.53.0",
+  "platform": "darwin",
+  "arch": "arm64",
+  "asset": "mirroir-mcp-darwin-arm64.tar.gz",
+  "url": "https://github.com/jfarcand/mirroir-mcp/releases/download/v0.53.0/mirroir-mcp-darwin-arm64.tar.gz",
+  "sha256sumsUrl": "https://github.com/jfarcand/mirroir-mcp/releases/download/v0.53.0/SHA256SUMS",
+  "tarballSha256": "24b05b858b8ae919dd38b6ee41e676a0cbc900c925a6d42d5f204f00d846fcf3",
+  "member": "mirroir-mcp",
+  "vendoredTo": "vendor/mirroir-mcp",
+  "manifest": "vendor/engine.json",
+  "binarySha256": "d57de1af8733ca71d62e8b3ffc33485924e23e73cc11f33182c41fc2f2ecb226",
+  "binaryBytes": 8208888,
+  "license": {
+    "spdx": "Apache-2.0",
+    "file": "vendor/LICENSE.mirroir-mcp",
+    "url": "https://api.github.com/repos/jfarcand/mirroir-mcp/contents/LICENSE?ref=v0.53.0",
+    "sha256": "fef57f13aab157e6b7220624e32537fbfd538137fff5161990a9b258a4e15e8e"
+  }
+}

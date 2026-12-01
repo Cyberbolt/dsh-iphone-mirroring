@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseDoctor, runDoctor, stripAnsi } from './doctor.js';
+import { adaptDoctorForBundled, parseDoctor, runDoctor, stripAnsi } from './doctor.js';
 
 const SAMPLE = [
   '[startup 21:39:22.533 pid 96986] another process runs /Users/me/.local/bin/mirroir-mcp',
@@ -62,6 +62,67 @@ describe('parseDoctor', () => {
     const report = parseDoctor('Usage: mirroir-mcp [--debug]');
     expect(report.lines).toEqual([]);
     expect(report.ok).toBe(0);
+  });
+});
+
+const UPDATE_SAMPLE = [
+  'mirroir doctor',
+  '',
+  '  ✓ macOS 26.6.1 (macOS 26)',
+  '  ! 0.53.0 (0.54.0 is available). Run `mirroir-mcp update`',
+  '    → Run `mirroir-mcp update`.',
+  '',
+  '6 passed, 1 warned, 0 failed',
+].join('\n');
+
+describe('adaptDoctorForBundled', () => {
+  const report = (): ReturnType<typeof parseDoctor> => parseDoctor(UPDATE_SAMPLE);
+
+  it('replaces the self-update advice with an update of the plugin', () => {
+    const adapted = adaptDoctorForBundled(report(), { source: 'bundled', version: '0.53.0' });
+    expect(adapted.lines.some((line) => /mirroir-mcp update/.test(line.text))).toBe(false);
+    expect(adapted.lines.some((line) => line.text.includes('Update the plugin'))).toBe(true);
+    expect(
+      adapted.lines.some(
+        (line) =>
+          line.level === 'info' && line.text.includes('replaced when the plugin is updated'),
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps the counts and the raw output', () => {
+    const before = report();
+    const adapted = adaptDoctorForBundled(before, { source: 'bundled', version: '0.53.0' });
+    expect(adapted.ok).toBe(before.ok);
+    expect(adapted.warned).toBe(before.warned);
+    expect(adapted.failed).toBe(before.failed);
+    expect(adapted.raw).toBe(before.raw);
+  });
+
+  it('leaves a report from an external engine alone', () => {
+    const before = report();
+    expect(adaptDoctorForBundled(before, { source: 'config', version: '0.53.0' })).toBe(before);
+  });
+
+  it('adds no note when the report never mentions updating', () => {
+    const quiet = parseDoctor(
+      ['mirroir doctor', '  ✓ running', '', '1 passed, 0 warned, 0 failed'].join('\n'),
+    );
+    expect(adaptDoctorForBundled(quiet, { source: 'bundled', version: '0.53.0' })).toBe(quiet);
+  });
+
+  it('rewrites the brew and npm upgrade commands too', () => {
+    const report = parseDoctor(
+      [
+        'mirroir doctor',
+        '  → Run `brew upgrade mirroir-mcp` to update.',
+        '  → Or `npm install -g mirroir-mcp@latest`.',
+      ].join('\n'),
+    );
+    const adapted = adaptDoctorForBundled(report, { source: 'bundled', version: '0.53.0' });
+    const fixes = adapted.lines.filter((line) => line.level === 'fix');
+    expect(fixes).toHaveLength(2);
+    for (const line of fixes) expect(line.text).toContain('Update the plugin');
   });
 });
 

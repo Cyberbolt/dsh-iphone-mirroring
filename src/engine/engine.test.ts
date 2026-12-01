@@ -9,7 +9,7 @@ const bins: FakeBin[] = [];
 const engines: Engine[] = [];
 const logger = createLogger('test-engine', () => undefined);
 
-function makeEngine(binConfig: string, overrides: Partial<EngineOptions> = {}): Engine {
+function makeEngine(binConfig: string | undefined, overrides: Partial<EngineOptions> = {}): Engine {
   const engine = new Engine({
     binConfig,
     clientVersion: '0.0.0-test',
@@ -98,6 +98,35 @@ describe('lifecycle', () => {
     expect(engine.snapshot().generation).toBe(before + 1);
     const payload = readResult(await engine.call('status', {}));
     expect(payload.text).toContain('Connected');
+  });
+});
+
+describe('engine source', () => {
+  it('runs the bundled engine when nothing is configured', async () => {
+    const bundle = fakeBin();
+    const engine = makeEngine(undefined, { bundled: { path: bundle.path, version: '0.53.0' } });
+    expect(engine.snapshot().pid).toBeUndefined();
+    await engine.call('status', {});
+    const snapshot = engine.snapshot();
+    expect(snapshot.bin?.source).toBe('bundled');
+    expect(snapshot.bin?.path).toBe(bundle.path);
+    expect(typeof snapshot.pid).toBe('number');
+  });
+
+  it('clears the child pid when the engine is stopped', async () => {
+    const engine = makeEngine(fakeBin().path);
+    await engine.call('status', {});
+    expect(typeof engine.snapshot().pid).toBe('number');
+    await engine.close();
+    expect(engine.snapshot().pid).toBeUndefined();
+  });
+
+  it('points a broken explicit path back at the bundled engine', async () => {
+    const engine = makeEngine('/nonexistent/mirroir-mcp', { bundled: null });
+    const error = await catchEngineError(engine.call('status', {}));
+    expect(error.code).toBe('binary-missing');
+    expect(error.hint).toContain('bundled');
+    expect(error.hint).toContain('brew install');
   });
 });
 

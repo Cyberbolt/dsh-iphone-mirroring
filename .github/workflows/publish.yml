@@ -9,6 +9,11 @@ name: publish
 # in package.json is not on the registry yet. A merge that does not bump the
 # version therefore finishes green without touching npm, and re-running a
 # workflow run is harmless.
+#
+# The native engine ships inside the package (vendor/, pinned by engine.pin.json),
+# so the job vendors and verifies it before packing and asserts it is in the
+# tarball. `pnpm vendor:engine` only downloads; nothing executes the macOS binary
+# on this Linux runner.
 on:
   push:
     branches: [main]
@@ -68,12 +73,39 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      # Build, typecheck, lint, unit tests and the package-shape checks.
-      - name: Verify
-        run: pnpm check
+      # The engine ships inside the package, so it has to be in vendor/ before
+      # anything verifies or packs. The script downloads the pinned release and
+      # checks it against engine.pin.json and the release's SHA256SUMS.
+      - name: Vendor the bundled engine
+        run: pnpm vendor:engine
 
-      - name: Inspect the packed file list
-        run: npm pack --dry-run
+      # Build, typecheck, lint, unit tests and the package-shape checks, with the
+      # engine required (a package without it is not publishable).
+      - name: Verify
+        run: pnpm check:publish
+
+      - name: Assert the tarball carries the engine
+        run: |
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const [pack] = JSON.parse(
+              execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" }),
+            );
+            const names = new Set(pack.files.map((entry) => entry.path));
+            const required = [
+              "vendor/mirroir-mcp",
+              "vendor/engine.json",
+              "vendor/LICENSE.mirroir-mcp",
+              "engine.pin.json",
+            ];
+            const missing = required.filter((name) => !names.has(name));
+            if (missing.length > 0) {
+              console.error(`the tarball is missing: ${missing.join(", ")}`);
+              process.exit(1);
+            }
+            const megabytes = (pack.unpackedSize / 1e6).toFixed(1);
+            console.log(`${names.size} files, ${megabytes} MB unpacked, engine included`);
+          '
 
       - name: Decide whether this version still needs publishing
         id: version

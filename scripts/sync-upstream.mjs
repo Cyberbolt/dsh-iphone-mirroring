@@ -20,6 +20,9 @@
  *   node scripts/sync-upstream.mjs                # rewrite the baseline
  *   node scripts/sync-upstream.mjs --check        # fail when it drifted
  *   node scripts/sync-upstream.mjs --bin /path    # probe another binary
+ *
+ * The binary defaults to `vendor/mirroir-mcp` when it exists: the baseline has
+ * to describe the engine this package ships, not whatever is installed here.
  */
 
 import { spawn } from 'node:child_process';
@@ -38,6 +41,10 @@ function candidateBin(explicit) {
   if (explicit) return explicit;
   if (process.env['MIRROIR_BIN']) return process.env['MIRROIR_BIN'];
   if (process.env['DSH_MIRROIR_BIN']) return process.env['DSH_MIRROIR_BIN'];
+  // The baseline has to describe the engine this package ships, so the vendored
+  // copy wins over whatever happens to be installed on this machine.
+  const vendored = path.join(root, 'vendor', 'mirroir-mcp');
+  if (fs.existsSync(vendored)) return vendored;
   const local = path.join(os.homedir(), '.local', 'bin', 'mirroir-mcp');
   if (fs.existsSync(local)) return local;
   for (const dir of String(process.env['PATH'] ?? '').split(path.delimiter)) {

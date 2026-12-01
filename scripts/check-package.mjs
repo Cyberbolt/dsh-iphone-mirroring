@@ -8,6 +8,7 @@
  * after `pnpm build`, so `dist/` is expected to exist.
  */
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,9 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const failures = [];
 const notes = [];
+
+/** Publishing must refuse a package without its engine; a dev checkout may not have one. */
+const requireVendor = process.argv.includes('--require-vendor');
 
 function fail(message) {
   failures.push(message);
@@ -68,9 +72,18 @@ for (const [key, value] of Object.entries(exportsMap)) {
   if (typeof target === 'string' && !exists(target))
     fail(`export ${key} points at missing ${target}`);
 }
+if (!(manifest.files ?? []).includes('vendor'))
+  fail('files must list vendor, or the published package ships without its engine');
 for (const entry of manifest.files ?? []) {
   if (entry.includes('*')) {
     note(`files entry has a glob (checked by hand): ${entry}`);
+    continue;
+  }
+  if (entry === 'vendor') {
+    if (!exists('vendor')) {
+      if (requireVendor) fail('vendor/ is empty: run `pnpm vendor:engine` before packing');
+      else note('vendor/ is absent in this checkout, so no engine is bundled here');
+    }
     continue;
   }
   if (!exists(entry)) fail(`files entry does not exist: ${entry}`);
@@ -132,6 +145,84 @@ if (locales['en.json'] !== undefined && locales['zh.json'] !== undefined) {
     fail('locale/en.json and locale/zh.json do not have the same keys');
 }
 
+// ── bundled engine ─────────────────────────────────────────────────────────
+function sha256Of(relative) {
+  return createHash('sha256')
+    .update(fs.readFileSync(path.join(root, relative)))
+    .digest('hex');
+}
+
+const pin = JSON.parse(read('engine.pin.json'));
+for (const key of [
+  'name',
+  'version',
+  'repository',
+  'release',
+  'asset',
+  'url',
+  'tarballSha256',
+  'binarySha256',
+  'binaryBytes',
+  'vendoredTo',
+  'manifest',
+]) {
+  if (pin[key] === undefined || pin[key] === '') fail(`engine.pin.json is missing ${key}`);
+}
+if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/.test(String(pin.version)))
+  fail(`engine.pin.json version ${pin.version} is not semver`);
+if (pin.release !== `v${pin.version}`)
+  fail(`engine.pin.json release ${pin.release} does not tag ${pin.version}`);
+if (!String(pin.url).startsWith(`${pin.repository}/releases/download/${pin.release}/`))
+  fail('engine.pin.json url does not point into the pinned release');
+if (!/^[0-9a-f]{64}$/.test(String(pin.tarballSha256)))
+  fail('engine.pin.json tarballSha256 is not a digest');
+if (!/^[0-9a-f]{64}$/.test(String(pin.binarySha256)))
+  fail('engine.pin.json binarySha256 is not a digest');
+if (pin.license?.spdx !== 'Apache-2.0') fail('engine.pin.json license.spdx must be Apache-2.0');
+if (!(manifest.files ?? []).includes('engine.pin.json'))
+  fail('files must list engine.pin.json so the provenance ships with the package');
+
+const baseline = JSON.parse(read('docs/upstream-tools.json'));
+if (baseline.server?.version !== pin.version) {
+  fail(
+    `docs/upstream-tools.json was generated from mirroir-mcp ${baseline.server?.version ?? '?'}, the pin is ${pin.version}; run \`pnpm sync:upstream\``,
+  );
+}
+if (!read('src/engine/bundled.ts').includes(`BUNDLED_VERSION = '${pin.version}'`)) {
+  fail(`src/engine/bundled.ts does not pin BUNDLED_VERSION = '${pin.version}'`);
+}
+if (!read('src/engine/bin.ts').includes('BUNDLED_VERSION')) {
+  fail('src/engine/bin.ts must re-export BUNDLED_VERSION');
+}
+
+if (!exists(pin.license.file)) {
+  fail(`${pin.license.file} is missing: the Apache-2.0 text must ship with the binary`);
+} else {
+  const license = read(pin.license.file);
+  if (!license.includes('Apache License') || !license.includes('Version 2.0'))
+    fail(`${pin.license.file} is not the Apache-2.0 text`);
+}
+
+if (exists(pin.manifest) && exists(pin.vendoredTo)) {
+  const vendored = JSON.parse(read(pin.manifest));
+  if (vendored.version !== pin.version)
+    fail(`${pin.manifest} names ${vendored.version}, the pin names ${pin.version}`);
+  if (vendored.binarySha256 !== pin.binarySha256)
+    fail(`${pin.manifest} binarySha256 does not match engine.pin.json`);
+  if (vendored.bytes !== pin.binaryBytes)
+    fail(`${pin.manifest} bytes do not match engine.pin.json`);
+  const bytes = fs.statSync(path.join(root, pin.vendoredTo)).size;
+  if (bytes !== pin.binaryBytes)
+    fail(`${pin.vendoredTo} is ${bytes} bytes, the pin says ${pin.binaryBytes}`);
+  const digest = sha256Of(pin.vendoredTo);
+  if (digest !== pin.binarySha256)
+    fail(`${pin.vendoredTo} sha256 is ${digest}, the pin says ${pin.binarySha256}`);
+} else if (requireVendor) {
+  fail(`the bundled engine is missing (${pin.vendoredTo}); run \`pnpm vendor:engine\``);
+} else {
+  note('no vendored engine in this checkout: its checksum was not verified');
+}
+
 // ── icon and preview ───────────────────────────────────────────────────────
 function checkSvg(relative, { maxBytes, viewBox }) {
   if (!exists(relative)) {
@@ -168,13 +259,29 @@ for (const file of [
 ]) {
   if (!exists(file)) fail(`${file} is missing`);
 }
-for (const phrase of ['iphone_tap', 'mirroir-mcp', 'cordis.patch.yml']) {
+for (const phrase of ['iphone_tap', 'mirroir-mcp', 'cordis.patch.yml', 'bundled', 'vendor/']) {
   if (!read('README.md').includes(phrase)) fail(`README.md does not mention ${phrase}`);
 }
+const notices = `${read('THIRD_PARTY_NOTICES.md')}\n${read('THIRD_PARTY_NOTICES.zh.md')}`;
+if (!/redistribut/i.test(notices))
+  fail('THIRD_PARTY_NOTICES must state that the engine binary is redistributed');
+if (!notices.includes('Apache-2.0')) fail('THIRD_PARTY_NOTICES must name the Apache-2.0 licence');
+if (!notices.includes(pin.version))
+  fail(`THIRD_PARTY_NOTICES must name the redistributed version ${pin.version}`);
+if (!notices.includes(pin.binarySha256))
+  fail('THIRD_PARTY_NOTICES must name the redistributed binary sha256');
 if (!read('LICENSE').includes('MIT License')) fail('LICENSE is not the MIT text');
 
 // ── source hygiene ─────────────────────────────────────────────────────────
-const SKIP = new Set(['node_modules', 'dist', '.git', '.pnpm-store', '.pnpm-state', 'coverage']);
+const SKIP = new Set([
+  'node_modules',
+  'dist',
+  '.git',
+  '.pnpm-store',
+  '.pnpm-state',
+  'coverage',
+  'vendor',
+]);
 function walk(relative, visit) {
   for (const entry of fs.readdirSync(path.join(root, relative), { withFileTypes: true })) {
     if (SKIP.has(entry.name)) continue;

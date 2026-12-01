@@ -433,6 +433,62 @@ describe('iphone_raw', () => {
   });
 });
 
+describe('engine provenance', () => {
+  const bundledSnapshot: EngineSnapshot = {
+    ...READY,
+    bin: { path: '/app/vendor/mirroir-mcp', source: 'bundled', version: '0.53.0', outdated: false },
+  };
+
+  it('names the bundled build in iphone_status, with its digest', async () => {
+    const { engine } = stubEngine(
+      (name) => TEXT(name === 'status' ? 'Connected' : 'ok'),
+      catalog(),
+      () => bundledSnapshot,
+    );
+    const definitions = buildToolDefinitions(
+      deps(engine, {
+        bundledEngine: {
+          version: '0.53.0',
+          sha256: 'd57de1af8733ca71d62e8b3ffc33485924e23e73cc11f33182c41fc2f2ecb226',
+        },
+      }),
+    );
+    const status = toolOf(definitions, 'iphone_status');
+    const value = (await status.execute({}, { signal: SIGNAL })) as { text: string };
+    expect(value.text).toContain('bundled with this plugin');
+    expect(value.text).toContain('sha256 d57de1af8733');
+    expect(value.text).toContain('updates with the plugin');
+  });
+
+  it('names the source of an external engine instead of a digest', async () => {
+    const external: EngineSnapshot = {
+      ...READY,
+      bin: {
+        path: '/opt/homebrew/bin/mirroir-mcp',
+        source: 'path',
+        version: '0.53.0',
+        outdated: false,
+      },
+    };
+    const { engine } = stubEngine(
+      (name) => TEXT(name === 'status' ? 'Connected' : 'ok'),
+      catalog(),
+      () => external,
+    );
+    const status = toolOf(buildToolDefinitions(deps(engine)), 'iphone_status');
+    const value = (await status.execute({}, { signal: SIGNAL })) as { text: string };
+    expect(value.text).toContain('Engine: mirroir 0.53.0 from path');
+    expect(value.text).not.toContain('bundled');
+  });
+
+  it('says nothing about the engine when none has started', async () => {
+    const { engine } = stubEngine((name) => TEXT(name === 'status' ? 'Connected' : 'ok'));
+    const status = toolOf(buildToolDefinitions(deps(engine)), 'iphone_status');
+    const value = (await status.execute({}, { signal: SIGNAL })) as { text: string };
+    expect(value.text).toBe('Connected');
+  });
+});
+
 describe('catalogue preflight', () => {
   it('rejects a parameter the installed engine does not declare', async () => {
     const { engine, calls } = stubEngine(() => TEXT('ok'), without({ params: { tap: ['index'] } }));
@@ -448,6 +504,33 @@ describe('catalogue preflight', () => {
     // The model sees the message, so the hint has to be folded into it.
     expect((error as EngineError).message).toContain('Upgrade with');
     expect(calls).toHaveLength(0);
+  });
+
+  it('points a bundled engine at the plugin for newer parameters', async () => {
+    const bundled: EngineSnapshot = {
+      ...READY,
+      bin: {
+        path: '/app/vendor/mirroir-mcp',
+        source: 'bundled',
+        version: '0.53.0',
+        outdated: false,
+      },
+    };
+    const { engine } = stubEngine(
+      () => TEXT('ok'),
+      without({ params: { tap: ['index'] } }),
+      () => bundled,
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const error = await definition.execute({ text: 'Edit', index: 2 }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(EngineError);
+    expect((error as EngineError).code).toBe('param-unsupported');
+    expect((error as EngineError).message).toContain('Upgrade with');
+    expect((error as EngineError).hint).toContain('dsh-iphone-mirroring');
+    expect((error as EngineError).hint).not.toContain('brew upgrade');
   });
 
   it('rejects a tool the engine no longer has', async () => {

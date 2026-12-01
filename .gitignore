@@ -7,3 +7,10 @@ coverage/
 .DS_Store
 .npmrc
 .test-artifacts-*/
+
+# The bundled engine is fetched by `pnpm vendor:engine` from the pinned release
+# and verified against engine.pin.json; it is not committed. The upstream
+# licence next to it is, so redistribution is reviewable in the diff.
+vendor/mirroir-mcp
+vendor/engine.json
+vendor/*.tmp-*

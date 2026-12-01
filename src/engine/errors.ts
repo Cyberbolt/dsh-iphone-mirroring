@@ -4,6 +4,8 @@
  * can do about it. Upstream text is never swallowed, only annotated.
  */
 
+import { missingEngineHint } from './bin.js';
+
 export type EngineErrorCode =
   | 'binary-missing'
   | 'binary-unusable'
@@ -63,13 +65,13 @@ export function timeoutError(what: string, timeoutMs: number): EngineError {
 export function hintFor(text: string): string | undefined {
   const value = text.toLowerCase();
   if (value.includes('another process runs')) {
-    return 'Another mirroir client is running (for example a `mcp-mirroir` row or a second DeepSeek Harness window). Both can drive this phone; keep one writer and hide the other to save its tool schemas.';
+    return 'Another mirroir client is running (for example a `mcp-mirroir` row or a second DeepSeek Harness window). A client that runs a *different* engine copy does not share this lock, so check the plugin panel too: both can drive this phone, so keep one writer.';
   }
   if (/iphone.{0,20}(paused|in use|ended)|因iphone被使用|锁定iphone/i.test(text)) {
     return 'iPhone Mirroring is paused because the phone is being used or is locked. Keep the iPhone locked and idle, then retry once.';
   }
   if (/screen recording|accessibility|not permitted|operation not permitted|tcc/i.test(text)) {
-    return 'macOS permission is missing. Run `mirroir-mcp doctor` in a terminal and grant Screen Recording / Accessibility to the app that runs mirroir-mcp (DeepSeek Harness).';
+    return "macOS permission is missing. Run the plugin panel's health checks, then grant Screen Recording / Accessibility to the app that runs the engine (DeepSeek Harness, including when it runs the bundled copy).";
   }
   if (/permissions\.json|not enabled in the allow list/i.test(text)) {
     return 'The installed mirroir-mcp hides that tool. Add it to `allow` in ~/.mirroir-mcp/permissions.json, or use an iphone_* tool that is already allowed.';
@@ -81,7 +83,7 @@ export function hintFor(text: string): string | undefined {
     return 'Nothing on screen matched. Read the screen with `iphone_screen` and tap what is actually there instead of guessing.';
   }
   if (/not installed|command not found|enoent/i.test(value)) {
-    return 'mirroir-mcp is not installed. Install it with `brew install jfarcand/tap/mirroir-mcp` (or `npm install -g mirroir-mcp`), then retry.';
+    return `The engine (or something it needs) is not installed. ${missingEngineHint()}`;
   }
   return undefined;
 }

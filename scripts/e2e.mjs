@@ -2,11 +2,13 @@
 /**
  * Live, read-only check against the real engine, through both layers.
  *
- * Requires `pnpm build` (it imports dist/) and a Mac with mirroir-mcp installed
- * and iPhone Mirroring connected. The engine layer checks the binary, the
- * catalogue and the raw calls; the tool layer runs the same definitions the
- * host registers, so a broken read-back (a failed screen read reported as an
- * empty screen, a stale frame reported as "no change") shows up here too.
+ * Requires `pnpm build` (it imports dist/) and a Mac with iPhone Mirroring
+ * connected. The engine comes from the same lookup the plugin uses, so the copy
+ * bundled in `vendor/` is what runs here — unless `--bin` names another one. The
+ * engine layer checks the binary, the catalogue and the raw calls; the tool layer
+ * runs the same definitions the host registers, so a broken read-back (a failed
+ * screen read reported as an empty screen, a stale frame reported as "no change")
+ * shows up here too.
  *
  * It never taps or types unless `--act` is passed, which performs a single
  * `iphone_home` through the tool layer and prints the surface block it returns.
@@ -23,6 +25,7 @@ let modules;
 try {
   modules = {
     bin: await import('../dist/engine/bin.js'),
+    bundled: await import('../dist/engine/bundled.js'),
     engine: await import('../dist/engine/engine.js'),
     result: await import('../dist/engine/result.js'),
     build: await import('../dist/tools/build.js'),
@@ -36,6 +39,7 @@ try {
 }
 
 const { installHints, isAtLeast, lookupBin, MINIMUM_VERSION, probeVersion } = modules.bin;
+const { inspectBundledEngine } = modules.bundled;
 const { Engine } = modules.engine;
 const { readResult } = modules.result;
 const { buildToolDefinitions } = modules.build;
@@ -64,11 +68,26 @@ const lookup =
     ? lookupBin(undefined)
     : { status: 'found', bin: { path: explicitBin, source: 'config' } };
 if (lookup.status !== 'found') {
-  console.error(`e2e: mirroir-mcp not found. Install it with: ${installHints().join(' or ')}`);
+  console.error(
+    'e2e: no engine available. Run `pnpm vendor:engine`, or install mirroir-mcp with: ' +
+      installHints().join(' or '),
+  );
   process.exit(1);
 }
 const bin = lookup.bin.path;
 console.log(`engine: ${bin} (${lookup.bin.source})`);
+
+const bundled = inspectBundledEngine();
+console.log(
+  `bundled: ${bundled.state}${bundled.version === undefined ? '' : ` · mirroir ${bundled.version}`}` +
+    `${bundled.reason === undefined ? '' : ` (${bundled.reason})`}`,
+);
+if (lookup.bin.source === 'bundled') {
+  check(
+    bundled.state === 'present' && bundled.path === bin,
+    'the engine ran from the bundled copy',
+  );
+}
 
 const probe = await probeVersion(bin);
 check(probe.version !== undefined, `--version reports ${probe.version ?? '(unknown)'}`);
@@ -189,6 +208,14 @@ try {
       deltaMax: 8,
       advancedTools: true,
       logger,
+      ...(bundled.state === 'present' && bundled.manifest?.binarySha256 !== undefined
+        ? {
+            bundledEngine: {
+              version: bundled.version,
+              sha256: bundled.manifest.binarySha256,
+            },
+          }
+        : {}),
     }).map((definition) => [definition.name, definition]),
   );
   check(definitions.size === 24, `tool layer registered ${definitions.size} tools`);
@@ -216,6 +243,11 @@ try {
     statusText.text.length > 0,
     `iphone_status: ${briefly(statusText.text)}`,
     briefly(statusText.error),
+  );
+
+  check(
+    /Engine: mirroir \d+\.\d+\.\d+/.test(statusText.text),
+    `iphone_status names the engine: ${/Engine:[^\n]*/.exec(statusText.text)?.[0] ?? '(none)'}`,
   );
 
   const orientation = await runTool('iphone_status', { orientation: true });

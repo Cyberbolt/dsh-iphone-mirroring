@@ -27,6 +27,14 @@ function state(overrides: Partial<PanelState> = {}): PanelState {
     platform: 'darwin',
     supported: true,
     bin: { path: '/Users/me/.local/bin/mirroir-mcp', source: 'home-local-bin', version: '0.52.0' },
+    bundled: {
+      state: 'present',
+      path: '/Users/me/plugins/dsh-iphone-mirroring/vendor/mirroir-mcp',
+      version: '0.53.0',
+      expected: '0.53.0',
+      stale: false,
+    },
+    peers: [],
     engine: ENGINE,
     config: { surface: 'delta' },
     installHints: ['brew install jfarcand/tap/mirroir-mcp'],
@@ -181,6 +189,8 @@ describe('panel route', () => {
     expect(response.headers['cache-control']).toBe('no-store');
     expect(response.body['plugin']).toBe('0.1.0');
     expect(response.body['engine']).toEqual(ENGINE);
+    expect(response.body['bundled']).toMatchObject({ state: 'present', version: '0.53.0' });
+    expect(response.body['peers']).toEqual([]);
   });
 
   it('runs an action and returns the refreshed state', async () => {

@@ -1,37 +1,131 @@
 name: upstream
 
-# Weekly canary: does the latest mirroir-mcp still expose the catalogue that
-# docs/upstream-tools.json records? A failure here is the reminder to refresh the
-# baseline in a reviewed commit, instead of finding the drift through a broken
-# tap months later.
+# Weekly canary for the bundled engine.
 #
-# The check only sends `tools/list`: no phone is needed, and the sync script
-# starts the engine with a throw-away HOME whose permissions.json allows every
-# tool, so the result does not depend on this machine's own permissions.
+# The plugin ships a pinned mirroir-mcp, so "is upstream newer?" is a question
+# this repository has to answer on a schedule — not a check that just turns red.
+# When a newer release exists, this workflow re-pins vendor/, regenerates the
+# catalogue baseline, runs the same checks a pull request runs, and opens a PR
+# whose body lists the drift. Reviewing that PR is the moment to read the
+# upstream release notes and licence again, instead of finding the drift through
+# a broken tap months later.
+#
+# The run is on macos-14 because that runner is arm64: the pinned asset can
+# actually be executed to regenerate the catalogue (no phone is needed — only
+# `tools/list`, with a throw-away HOME whose permissions.json allows every tool).
 on:
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  pull-requests: write
+
+env:
+  DRIFT_FILE: ${{ runner.temp }}/engine-drift.txt
 
 jobs:
-  catalogue:
+  vendor:
     runs-on: macos-14
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
 
       - uses: actions/setup-node@v4
         with:
           node-version: 24
 
-      - name: Install the latest engine
-        run: npm install -g mirroir-mcp@latest
+      - name: Compare the pin with the latest release
+        id: latest
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          raw="$(node scripts/vendor-engine.mjs --check-latest --json || true)"
+          echo "upstream=$raw"
+          latest="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).latest)' "$raw")"
+          pinned="$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).pinned)' "$raw")"
+          behind="$(node -e 'process.stdout.write(String(JSON.parse(process.argv[1]).behind))' "$raw")"
+          {
+            echo "latest=$latest"
+            echo "pinned=$pinned"
+            echo "behind=$behind"
+          } >> "$GITHUB_OUTPUT"
 
-      - name: Show the engine version
-        run: mirroir-mcp --version
+      - name: Install
+        if: steps.latest.outputs.behind == 'true'
+        run: pnpm install --frozen-lockfile
 
-      - name: Compare the catalogue with the baseline
-        run: node scripts/sync-upstream.mjs --check
+      - name: Re-pin and vendor the new release
+        if: steps.latest.outputs.behind == 'true'
+        run: node scripts/vendor-engine.mjs --bump "${{ steps.latest.outputs.latest }}"
+
+      - name: Record the catalogue drift before regenerating it
+        if: steps.latest.outputs.behind == 'true'
+        run: |
+          set -euo pipefail
+          node scripts/sync-upstream.mjs --check > "$DRIFT_FILE" 2>&1 || true
+          cat "$DRIFT_FILE"
+
+      - name: Regenerate the catalogue baseline
+        if: steps.latest.outputs.behind == 'true'
+        run: node scripts/sync-upstream.mjs
+
+      - name: Verify the re-pinned tree
+        if: steps.latest.outputs.behind == 'true'
+        run: pnpm check:publish
+
+      - name: Open or update the pull request
+        if: steps.latest.outputs.behind == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.latest.outputs.latest }}
+        run: |
+          set -euo pipefail
+          branch="vendor/v${VERSION}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$branch"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "the re-pin produced no change; nothing to open"
+            exit 0
+          fi
+          git commit -m "chore(engine): vendor mirroir-mcp ${VERSION}"
+          git push --force -u origin "$branch"
+          {
+            echo "Re-pins the bundled engine to \`mirroir-mcp\` ${VERSION} and regenerates \`docs/upstream-tools.json\`."
+            echo
+            echo "Catalogue drift:"
+            echo
+            echo '```'
+            cat "$DRIFT_FILE"
+            echo '```'
+            echo
+            echo "Review the upstream release notes and licence before merging. \`pnpm check:publish\` passed on this branch, and the binary itself is fetched by \`pnpm vendor:engine\` (not committed)."
+          } > "$RUNNER_TEMP/pr-body.md"
+          if gh pr view "$branch" > /dev/null 2>&1; then
+            gh pr edit "$branch" --body-file "$RUNNER_TEMP/pr-body.md"
+          else
+            gh pr create \
+              --title "chore(engine): mirroir-mcp ${VERSION}" \
+              --body-file "$RUNNER_TEMP/pr-body.md" \
+              --head "$branch"
+          fi
+
+      - name: Summary
+        run: |
+          {
+            if [ "${{ steps.latest.outputs.behind }}" = "true" ]; then
+              echo "### mirroir-mcp ${{ steps.latest.outputs.latest }} is available"
+              echo "Opened or updated \`vendor/v${{ steps.latest.outputs.latest }}\`; the pin was ${{ steps.latest.outputs.pinned }}."
+            else
+              echo "### The pin is current"
+              echo "Pinned ${{ steps.latest.outputs.pinned }}, upstream ${{ steps.latest.outputs.latest }}."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,20 +1,30 @@
 /**
- * Locating the mirroir-mcp binary.
+ * Locating the engine binary.
  *
- * The binary is not vendored: it is a signed Swift executable whose macOS
- * permissions (Screen Recording, Accessibility) are granted to the app that
- * spawns it. Reusing the user's existing install keeps that grant working; a
- * copy shipped inside this plugin would need re-authorization and a second
- * release pipeline. The plugin therefore only *finds* the binary and explains
- * how to install it.
+ * The engine ships inside this package (`vendor/mirroir-mcp`, an unmodified copy
+ * of a pinned upstream release) and that copy is the default. The earlier
+ * decision to only *find* an installed binary was based on a wrong assumption:
+ * macOS Screen Recording and Accessibility are granted to the app that spawns
+ * the engine, not to the binary's path, and this binary is ad-hoc and
+ * linker-signed with no team identifier, so it has no signature identity to
+ * move anyway. What shipping it really costs is redistribution and keeping up
+ * with upstream releases, which is why the version, URL and SHA-256 are pinned
+ * in `engine.pin.json`, verified before packing, and shown in the panel.
+ *
+ * Resolution order: explicit configuration, then the bundled copy, then the
+ * user's own install. An explicit path stays authoritative — a typo must fail
+ * with that path rather than silently run a different engine.
  */
 
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { detectBundledEngine, type BundledEngine } from './bundled.js';
 
-export type BinSource = 'config' | 'env' | 'dsh-env' | 'home-local-bin' | 'path';
+export { BUNDLED_VERSION, bundledDir } from './bundled.js';
+
+export type BinSource = 'config' | 'env' | 'dsh-env' | 'bundled' | 'home-local-bin' | 'path';
 
 export interface ResolvedBin {
   readonly path: string;
@@ -31,6 +41,16 @@ export const MINIMUM_VERSION = '0.52.0';
 
 export function installHints(): readonly string[] {
   return ['brew install jfarcand/tap/mirroir-mcp', 'npm install -g mirroir-mcp'];
+}
+
+/**
+ * One sentence naming every way to get an engine, most likely first. Used where
+ * an engine is missing entirely, so the panel and the model say the same thing.
+ */
+export function missingEngineHint(): string {
+  const [brew = 'brew install jfarcand/tap/mirroir-mcp', npm = 'npm install -g mirroir-mcp'] =
+    installHints();
+  return `The engine ships with this plugin: reinstall or update it to restore the bundled copy (\`pnpm vendor:engine\` in a development checkout). You can also install it yourself with \`${brew}\` or \`${npm}\`, or point \`bin\` at an existing binary.`;
 }
 
 function executableFile(candidate: string): boolean {
@@ -57,7 +77,9 @@ function fromPath(command: string, env: NodeJS.ProcessEnv): string | undefined {
 
 /**
  * Candidate paths in priority order: explicit config, then environment
- * overrides, then the user's usual per-user bin directory, then `PATH`.
+ * overrides, then the user's usual per-user bin directory, then `PATH`. The
+ * bundled engine is not listed here: it is chosen explicitly in `lookupBin` so
+ * a stale or foreign bundled copy can never outrank an explicit setting.
  */
 export function candidates(
   configBin: string | undefined,
@@ -95,14 +117,17 @@ export type BinLookup =
  *
  * An explicitly configured source (`bin`, `MIRROIR_BIN`, `DSH_MIRROIR_BIN`) is
  * authoritative: a typo there fails with that path instead of silently running
- * a different binary — which would also move the macOS permission grant.
- * Otherwise `~/.local/bin` and `PATH` are searched.
+ * a different binary. Otherwise the bundled copy wins, then `~/.local/bin` and
+ * `PATH` — an Intel Mac needs its own install, because the pinned release is an
+ * Apple Silicon build, and so does anyone who keeps a system-wide engine.
  */
 export function lookupBin(
   configBin: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
   home: string = os.homedir(),
+  bundled: BundledEngine | null | undefined = undefined,
 ): BinLookup {
+  const engine = bundled === undefined ? (detectBundledEngine() ?? null) : bundled;
   const list = candidates(configBin, env, home);
   for (const source of ['config', 'env', 'dsh-env'] as const) {
     const entry = list.find((candidate) => candidate.source === source);
@@ -110,7 +135,14 @@ export function lookupBin(
     if (executableFile(entry.path)) return { status: 'found', bin: { path: entry.path, source } };
     return { status: 'missing', explicit: { path: entry.path, source } };
   }
-  const fallback = list.find((candidate) => executableFile(candidate.path));
+  if (engine !== null && executableFile(engine.path)) {
+    return { status: 'found', bin: { path: engine.path, source: 'bundled' } };
+  }
+  const fallback = list.find(
+    (candidate) =>
+      (candidate.source === 'home-local-bin' || candidate.source === 'path') &&
+      executableFile(candidate.path),
+  );
   return fallback === undefined
     ? { status: 'missing', explicit: null }
     : { status: 'found', bin: { path: fallback.path, source: fallback.source } };

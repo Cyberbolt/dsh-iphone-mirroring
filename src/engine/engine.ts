@@ -7,15 +7,19 @@
  * waits for the user (the panel has a restart button).
  */
 
+import os from 'node:os';
+
 import type { Logger } from '../util/log.js';
 import {
   MINIMUM_VERSION,
   installHints,
   isAtLeast,
   lookupBin,
+  missingEngineHint,
   probeVersion,
   type ResolvedBin,
 } from './bin.js';
+import { detectBundledEngine, type BundledEngine } from './bundled.js';
 import { McpStdioClient, type CallOptions, type McpCallResult, type McpTool } from './client.js';
 import { EngineError, hintFor } from './errors.js';
 import { describeError, readResult } from './result.js';
@@ -46,6 +50,8 @@ export interface EngineSnapshot {
   readonly restarts: number;
   readonly lastError?: string;
   readonly bin?: EngineBinary;
+  /** PID of the engine child, so the panel can ignore its own run lock. */
+  readonly pid?: number;
   /** True once the binary wrote "another process runs" to stderr. */
   readonly concurrencyWarning: boolean;
 }
@@ -58,6 +64,11 @@ export interface EngineOptions {
   readonly maxRestarts: number;
   readonly logger: Logger;
   readonly protocolVersion?: string;
+  /**
+   * The engine bundled with the plugin, or `null` to look for an installed one
+   * only. Detected on first use when omitted.
+   */
+  readonly bundled?: BundledEngine | null;
 }
 
 export class Engine {
@@ -71,6 +82,7 @@ export class Engine {
   private protocolVersion: string | undefined;
   private lastError: string | undefined;
   private concurrencyWarning = false;
+  private childPid: number | undefined;
   private restartTimes: number[] = [];
   private generation = 0;
   private nextAttemptAt = 0;
@@ -89,6 +101,7 @@ export class Engine {
       ...(this.serverVersion === undefined ? {} : { serverVersion: this.serverVersion }),
       ...(this.lastError === undefined ? {} : { lastError: this.lastError }),
       ...(this.binary === undefined ? {} : { bin: this.binary }),
+      ...(this.childPid === undefined ? {} : { pid: this.childPid }),
     };
   }
 
@@ -137,6 +150,7 @@ export class Engine {
     }
     const client = this.client;
     this.client = undefined;
+    this.childPid = undefined;
     this.restartTimes = [];
     this.nextAttemptAt = 0;
     this.state = 'idle';
@@ -149,6 +163,7 @@ export class Engine {
     this.state = 'closed';
     const client = this.client;
     this.client = undefined;
+    this.childPid = undefined;
     if (client !== undefined) await client.close().catch(() => undefined);
   }
 
@@ -184,6 +199,7 @@ export class Engine {
     if (current !== undefined && current.alive) return current;
     if (current !== undefined) {
       this.client = undefined;
+      this.childPid = undefined;
       void current.close().catch(() => undefined);
     }
     if (this.starting !== undefined) return this.starting;
@@ -192,7 +208,7 @@ export class Engine {
         'crashed',
         'mirroir-mcp keeps failing, so it is not restarted automatically.',
         {
-          hint: 'Open the plugin panel and press "restart engine", then run `mirroir-mcp doctor` in a terminal.',
+          hint: 'Open the plugin panel and press "restart engine", then run its health checks: they name the missing prerequisite and the fix.',
         },
       );
     }
@@ -240,6 +256,7 @@ export class Engine {
         onStderr: (line) => this.onStderr(line),
       });
       this.client = client;
+      this.childPid = client.pid;
       this.state = 'ready';
       this.restartTimes = [];
       this.nextAttemptAt = 0;
@@ -258,20 +275,31 @@ export class Engine {
   }
 
   private resolveBinary(): ResolvedBin {
-    const lookup = lookupBin(this.options.binConfig);
-    if (lookup.status === 'found') return lookup.bin;
-    const [brew = 'brew install jfarcand/tap/mirroir-mcp', npm = 'npm install -g mirroir-mcp'] =
-      installHints();
+    const bundled =
+      this.options.bundled === undefined ? detectBundledEngine() : this.options.bundled;
+    const lookup = lookupBin(this.options.binConfig, process.env, os.homedir(), bundled);
+    if (lookup.status === 'found') {
+      if (lookup.bin.source === 'bundled') {
+        this.options.logger.info(`using the engine bundled with the plugin: ${lookup.bin.path}`);
+      }
+      return lookup.bin;
+    }
     if (lookup.explicit !== null) {
+      const [brew = 'brew install jfarcand/tap/mirroir-mcp', npm = 'npm install -g mirroir-mcp'] =
+        installHints();
       throw new EngineError(
         'binary-missing',
         `The configured mirroir-mcp is not executable: ${lookup.explicit.path} (from ${lookup.explicit.source}).`,
-        { hint: `Fix the path, or install it with \`${brew}\` or \`${npm}\`.` },
+        {
+          hint: `Fix the path, remove \`bin\` to use the engine bundled with the plugin, or install mirroir-mcp with \`${brew}\` or \`${npm}\`.`,
+        },
       );
     }
-    throw new EngineError('binary-missing', 'mirroir-mcp was not found on this Mac.', {
-      hint: `Install it with \`${brew}\` or \`${npm}\`, then press "restart engine" in the plugin panel.`,
-    });
+    throw new EngineError(
+      'binary-missing',
+      'No mirroir engine is available: the bundled copy is not installed and mirroir-mcp was not found on this Mac.',
+      { hint: missingEngineHint() },
+    );
   }
 
   private onStderr(line: string): void {

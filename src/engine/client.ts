@@ -9,6 +9,7 @@
  */
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { missingEngineHint } from './bin.js';
 import { EngineError, abortedError, hintFor, timeoutError } from './errors.js';
 import {
   LineTooLongError,
@@ -138,6 +139,11 @@ export class McpStdioClient {
     return this.child !== undefined && this.exit === undefined && !this.poisoned && !this.closing;
   }
 
+  /** PID of the spawned engine, so callers can ignore their own run lock. */
+  get pid(): number | undefined {
+    return this.child?.pid;
+  }
+
   get protocolVersion(): string {
     return this.negotiatedProtocol;
   }
@@ -234,7 +240,7 @@ export class McpStdioClient {
       });
     } catch (error) {
       throw new EngineError('start-failed', `Could not start ${bin}: ${String(error)}`, {
-        hint: 'Install mirroir-mcp or point `bin` at it.',
+        hint: missingEngineHint(),
       });
     }
     this.child = child;
@@ -257,7 +263,7 @@ export class McpStdioClient {
       const timer = setTimeout(() => {
         reject(
           new EngineError('start-failed', `${bin} did not start within the start timeout.`, {
-            hint: 'The binary may be blocked by macOS. Run `mirroir-mcp doctor` in a terminal.',
+            hint: "The binary may be blocked by macOS. Run the plugin panel's health checks.",
           }),
         );
       }, this.options.startTimeoutMs ?? 20_000);
@@ -271,7 +277,7 @@ export class McpStdioClient {
         reject(
           error.code === 'ENOENT'
             ? new EngineError('binary-missing', `mirroir-mcp was not found at ${bin}.`, {
-                hint: 'Install it with `brew install jfarcand/tap/mirroir-mcp` or `npm install -g mirroir-mcp`.',
+                hint: missingEngineHint(),
               })
             : new EngineError('start-failed', `Could not start ${bin}: ${error.message}`),
         );

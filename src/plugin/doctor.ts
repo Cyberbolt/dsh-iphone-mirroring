@@ -9,6 +9,8 @@
 
 import { execFile } from 'node:child_process';
 
+import type { BinSource } from '../engine/bin.js';
+
 export type DoctorLevel = 'ok' | 'warn' | 'fail' | 'fix' | 'info';
 
 export interface DoctorLine {
@@ -97,6 +99,46 @@ export function parseDoctor(output: string): DoctorReport {
     lines,
     raw: output,
   };
+}
+
+/**
+ * The engine's own upgrade advice, rewritten for the copy that ships in this
+ * package.
+ *
+ * `doctor` tells the user to run `mirroir-mcp update` when a newer release
+ * exists. That command cannot work from `vendor/`: the engine guesses its
+ * install channel from its own path, and a vendored path matches none of them
+ * ("The install channel could not be told from this binary's path"). The plugin
+ * is the update channel instead, so the advice has to say so rather than send
+ * the user into a dead end. Counts are preserved: the same lines keep their
+ * level, and the extra note is informational.
+ */
+export function adaptDoctorForBundled(
+  report: DoctorReport,
+  context: { readonly source: BinSource; readonly version: string },
+): DoctorReport {
+  if (context.source !== 'bundled') return report;
+  const selfUpdate =
+    /mirroir-mcp\s+update|brew\s+upgrade\s+mirroir-mcp|npm\s+install\s+-g\s+mirroir-mcp/i;
+  let rewritten = false;
+  const lines: DoctorLine[] = [];
+  for (const line of report.lines) {
+    if (selfUpdate.test(line.text)) {
+      rewritten = true;
+      lines.push({
+        level: line.level,
+        text: `Update the plugin to get a newer engine: mirroir-mcp ${context.version} ships inside dsh-iphone-mirroring and cannot update itself from there.`,
+      });
+      continue;
+    }
+    lines.push(line);
+  }
+  if (!rewritten) return report;
+  lines.push({
+    level: 'info',
+    text: 'The bundled engine is replaced when the plugin is updated; the upstream self-update commands do not apply to it.',
+  });
+  return { ...report, lines };
 }
 
 /** Run the upstream doctor and parse it. Never throws: failures become findings. */

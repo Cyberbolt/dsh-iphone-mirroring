@@ -12,14 +12,24 @@ DSH 宿主
    ├─ 面板路由 + doctor                 src/plugin/panel.ts · doctor.ts
    └─ Engine                            src/engine/engine.ts
       └─ McpStdioClient                 src/engine/client.ts （NDJSON JSON-RPC 2.0）
-         └─ 拉起 `mirroir-mcp`（懒启动、单子进程）
+         └─ 拉起 `mirroir-mcp`（随包自带、懒启动、单子进程）
 ```
 
-## 为什么引擎是独立进程
+## 为什么引擎是一个自带的子进程
 
-`mirroir-mcp` 是签过名的 Swift 可执行文件，它的 macOS 权限（屏幕录制、辅助功能）属于拉起它的那个 app。
-把这一层在插件里重写，等于自己承担 TCC 重新授权、OCR 判定和设备行为。所以插件只**找到**已安装的二进制、
-说它的线协议；换来的是：不打包二进制、不需要第二套发布流水线、用户既有的授权继续有效。
+`mirroir-mcp` 负责屏幕捕获、Vision OCR、基于辅助功能的输入与设备行为。把这层改用 TypeScript 重写，等于自己
+承担 TCC 重新授权和每一处 OCR 判定，所以插件保留它作为子进程，只跟它说线协议。
+
+而且它**随包分发**：`vendor/mirroir-mcp` 是钉住版本的上游发布未修改副本（`src/engine/bundled.ts`、
+`engine.pin.json`）。插件曾经只去找已装二进制，理由是「打进包里的一份副本需要重新授权」。这条理由两处都不
+成立：macOS 把屏幕录制/辅助功能授给拉起引擎的那个 app（DeepSeek Harness），不是授给二进制路径；而这个二进制
+本身是 ad-hoc/linker-signed、`TeamIdentifier=not set`，压根没有可迁移的签名身份。真正的代价是再分发责任、
+跟版节奏和 tarball 里多出的约 3 MB：第一条由 `THIRD_PARTY_NOTICES.zh.md` 承担，第二条由
+`scripts/vendor-engine.mjs` 与 `engine.pin.json` 承担，第三条就是体积本身。
+
+自带换来的是：一步安装、工具面真正验证过的那个版本、离线可用。而它不能换掉的：**用你自己引擎的权利**——
+显式的 `bin` / `MIRROIR_BIN` / `DSH_MIRROIR_BIN` 依然优先（写错也照样报错，不会悄悄回落），Intel 机器因为
+钉住的发布只有 arm64，只能走这条覆盖。
 
 MCP 在这里没有值得另造的非 MCP 传输：插件直接用二进制本来就提供的 stdio JSON-RPC，并且永远不传
 `--yolo`，因此上游 `permissions.json` 继续生效。
@@ -35,7 +45,30 @@ MCP 在这里没有值得另造的非 MCP 传输：插件直接用二进制本�
 - **退避重启**：崩溃的子进程按需替换（0.5s、1s、2s… 上限 30s）。一分钟内失败**启动**超过 `maxRestarts`
   次就进入 `crash-loop`：不再自动重试，改由面板的「重启引擎」放行。
 - **显式路径优先且权威**：`bin` / `MIRROIR_BIN` / `DSH_MIRROIR_BIN` 写错时报出该路径，而不是悄悄换成
-  另一个二进制（那会顺带把权限授权挪走）。
+  另一个二进制。其余情况依次回落到自带副本、`~/.local/bin`、`PATH`（`src/engine/bin.ts`）。
+
+## 自带引擎
+
+`vendor/` 里放三样东西：二进制、`engine.json`（面板读的清单：版本、摘要、字节数、来源 URL、许可）和上游
+`LICENSE`。只有许可正文进 git；二进制与清单由 `pnpm vendor:engine` 按 `engine.pin.json` 生成。
+
+| 环节                             | 它保证什么                                                             |
+| -------------------------------- | ---------------------------------------------------------------------- |
+| `engine.pin.json`                | release、资产、tarball SHA-256、二进制 SHA-256、许可都在 review 里钉住 |
+| `scripts/vendor-engine.mjs`      | 落盘前同时对上钉住值**和** release 的 `SHA256SUMS`                     |
+| `check-package --require-vendor` | 少了引擎的包发不出去                                                   |
+| `prepack`                        | 每次打包都做同一份校验；命中缓存时不联网                               |
+| 面板                             | 正在使用那份的版本、摘要、来源 URL；不可用时说明原因                   |
+| `test/engine-pin.test.ts`        | `BUNDLED_VERSION` = pin 版本 = 生成目录基线时用的版本                  |
+
+解析细节（[src/engine/bundled.ts](../../src/engine/bundled.ts)）：副本缺失、字节数与清单不符、没有执行位
+（包管理器允许时用 `chmod 755` 自愈）、或不是本平台构建，都算「不可用」并继续回落到已装引擎。这里永不抛错——
+它跑在启动路径上，坏掉的 vendor 目录必须变成面板能解释的状态。
+
+**引擎不会自己升级。** `mirroir-mcp update` 按二进制自身路径推断安装渠道（`/Cellar/…`、
+`/node_modules/mirroir-mcp/…`、`/Claude Extensions/…`），`vendor/` 匹配不上任何一种，命令会直接拒绝。而有
+新版本时 `doctor` 仍然会打印「run `mirroir-mcp update`」，所以 `adaptDoctorForBundled` 把那一行改写成
+「更新插件」，并补一句「引擎随插件替换」（`src/plugin/doctor.ts`）；面板自己那张卡片说的是同一件事。
 
 ## 工具面
 
@@ -119,11 +152,23 @@ Visible: 设置 · 通用 · 无线局域网 · …
 只读的上游工具永远不问，所以用 raw 探索不会每次都弹窗。录制是刻意的例外——上游把它标成只读（确实不动手机），
 但它会在 Mac 上写 `.mov`，所以 `start_recording`/`stop_recording` 一律要问。目录读不到时 fail-closed（询问）。
 
+## 两个客户端，一台手机
+
+引擎的并发警告只针对**同一个二进制路径**：只有另一个进程跑同一路径时才会在 stderr 上报「another process
+runs」。自带引擎让跨路径变成常态：自带副本和用户 Homebrew 装的那份是两条路径，两边的警告都看不见对方，于是
+两个写手都能驱动手机。所以 `src/plugin/peers.ts` 改为读进程表：`/bin/ps -axo pid=,command=`，留下 argv[0]
+是 `mirroir-mcp`（或它的别名 `mirroir`）的行，去掉一次性的 `doctor`/`update`，去掉本插件自己的子进程
+（pid 在引擎快照里），再把对端路径和我们的比一下，区分「同一份安装」和「另一份安装」。两级诚实的回落：`ps`
+拉不起来时（沙箱宿主会直接 EPERM），改扫引擎自己的 run 锁（`~/.mirroir-mcp/run/<pid>`，上游在隔离副本时才会
+写），那只会看见更少的 peer；两边都读不到就报「没有 peer」。这里误报比漏报更糟——它只喂给面板一条提示，不是
+锁。结果缓存一分钟，因为卡片每 5 秒轮询一次。
+
 ## 面板与信任边界
 
 `webServer.register({ kind: 'exact', path: '/dsh-iphone-mirroring/panel', handler })` 为插件卡片提供
 JSON。处理器只接受本机回环连接 + 回环 `Host`，跨站 `Origin` 一律拒绝；POST 必须是 4 KiB 以内的 JSON。
-动作只有四个：跑 `doctor`、探连接、重启引擎、复制安装命令。
+动作只有四个：跑 `doctor`、探连接、重启引擎、复制安装命令。返回状态在引擎自报之外，多了自带引擎的状态与
+peer 扫描结果。
 
 ## 宿主契约
 
@@ -136,8 +181,13 @@ JSON。处理器只接受本机回环连接 + 回环 `Host`，跨站 `Origin` �
 `docs/upstream-tools.json` 由 `scripts/sync-upstream.mjs` 从真实引擎生成（用一次性的临时 `HOME` 跑，
 其中的 `permissions.json` 放行所有工具，这样目录不会被开发者本机的权限文件塑形）。文件记录工具名、参数、
 required、只读注解和描述长度。精选工具引用了基线里没有的工具或参数，`pnpm test` 就失败；
-`pnpm check:upstream` 重新探测已装引擎，工具增删、参数/required/注解/引擎版本变化都会失败；
-`.github/workflows/upstream.yml` 每周对最新发布跑一次。
+`pnpm check:upstream` 重新探测已装引擎，工具增删、参数/required/注解/引擎版本变化都会失败。
+
+基线的 `server.version` 必须等于 `engine.pin.json` 的 `version` 与 `BUNDLED_VERSION`
+（`test/engine-pin.test.ts`、`scripts/check-package.mjs`），这样「验证过」不会悄悄指两个不同引擎。
+`.github/workflows/upstream.yml` 每周在 arm64 runner 上跑：上游发了新版本时重新钉住
+（`vendor-engine.mjs --bump`）、重生成基线，并开一个 PR 把漂移列出来——是 review 过的提交，而不是一次变红
+或一次安静的绿。
 
 ## 换引擎
 

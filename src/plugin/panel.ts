@@ -11,9 +11,11 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { WebRoute } from '../dsh/contracts.js';
+import type { BundledStatus } from '../engine/bundled.js';
 import type { EngineSnapshot } from '../engine/engine.js';
 import type { LogEntry, Logger } from '../util/log.js';
 import type { DoctorReport } from './doctor.js';
+import type { PeerEngine } from './peers.js';
 
 export const PANEL_PATH = '/dsh-iphone-mirroring/panel';
 
@@ -39,6 +41,10 @@ export interface PanelState {
   readonly platform: string;
   readonly supported: boolean;
   readonly bin: PanelBinary | null;
+  /** The engine this package ships with: present, or why it cannot be used. */
+  readonly bundled: BundledStatus;
+  /** Other engine processes on this Mac, including a different install. */
+  readonly peers: readonly PeerEngine[];
   readonly engine: EngineSnapshot;
   readonly config: Record<string, string | number | boolean>;
   readonly installHints: readonly string[];

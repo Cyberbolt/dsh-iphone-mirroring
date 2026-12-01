@@ -4,6 +4,10 @@
 # `iphone-mirroring` skill and the panel route. The values below are the
 # defaults except that they are written out: override any of them under the
 # same `id` in the profile's own cordis.patch.yml (the user's layer wins).
+#
+# `bin` is not listed because it has no default: the plugin runs the engine it
+# ships in vendor/ and only looks elsewhere when `bin`, MIRROIR_BIN or
+# DSH_MIRROIR_BIN names another one.
 - insert:
     - id: iphone-mirroring
       name: 'dsh-iphone-mirroring'
