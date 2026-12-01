@@ -15,6 +15,21 @@ DSH 宿主
          └─ 拉起 `mirroir-mcp`（随包自带、懒启动、单子进程）
 ```
 
+## 为什么是插件行，而不是 MCP 服务
+
+`mcp-mirroir` 那行本来就能驱动同一个引擎，所以插件得自己有价值。它买到四件 MCP 行做不到的事：
+
+|                | MCP 行                                | 插件行                                                             |
+| -------------- | ------------------------------------- | ------------------------------------------------------------------ |
+| 每次请求工具数 | 45                                    | 15（`advancedTools` 再开 9 个），schema ≈2.9k tokens 而不是 ≈11.5k |
+| 命名与描述     | `mcp__mirroir__describe_screen`，英文 | `iphone_screen`，英文或中文（`language`）                          |
+| 风险闸门       | 只有上游 `permissions.json`           | 另有按工具类别区分的 DSH 审批（`ask`/`never`，有审计）             |
+| 动作之后       | 还得再读一次屏                        | 回包带 `<surface>`：当前屏幕、新增、消失                           |
+
+数字是在 `mirroir-mcp 0.53.0` 上对两侧同口径测的（名字 + 描述 + 参数 schema，按 4 字符/token 折算）；
+`src/tools/specs.test.ts` 断言了这份预算，所以它不会悄悄漂移。精选工具面正是模型操作一台手机所需要的那部分，
+其余仍可通过 `iphone_raw` 触达。这段推理是写给维护者的——README 只讲好处，不做对比。
+
 ## 为什么引擎是一个自带的子进程
 
 `mirroir-mcp` 负责屏幕捕获、Vision OCR、基于辅助功能的输入与设备行为。把这层改用 TypeScript 重写，等于自己
@@ -149,10 +164,19 @@ Visible: 设置 · 通用 · 无线局域网 · …
 策略（`ask` → 交给配置的答案器，没有答案器就 fail-closed；`never` → 确定性拒绝），审计一次问答，并渲染
 提示。`approvals: sensitive | all | none` 决定哪些工具要问；只读工具永远不问。
 
+| `approvals`         | 会询问                                                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `sensitive`（默认） | `iphone_run`、`iphone_raw`（任何会改手机的动作）、`iphone_app` 的 reset/restart、`iphone_record`、目标切换、网络切换、手势、写备注 |
+| `all`               | 所有会改动手机的动作                                                                                                               |
+| `none`              | 都不问，只保留引擎自己的 `permissions.json`                                                                                        |
+
 一个 spec 可以按动作临时改等级（`resolveApproval`）：`iphone_app` 的 `reset`/`restart` 要问，切换器不问；
 `iphone_target` 的 `switch` 要问，`list` 不问。`iphone_raw` 则由引擎自己的 `annotations.readOnlyHint` 决定：
 只读的上游工具永远不问，所以用 raw 探索不会每次都弹窗。录制是刻意的例外——上游把它标成只读（确实不动手机），
 但它会在 Mac 上写 `.mov`，所以 `start_recording`/`stop_recording` 一律要问。目录读不到时 fail-closed（询问）。
+
+插件永远不传 `--dangerously-skip-permissions`/`--yolo`；上游的 `deny`、`blockedApps`、`perApp`、`driving`
+规则继续生效。
 
 ## 两个客户端，一台手机
 

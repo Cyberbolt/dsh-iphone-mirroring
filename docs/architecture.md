@@ -16,6 +16,24 @@ DSH host
          └─ spawn `mirroir-mcp` (bundled, lazy, one child)
 ```
 
+## Why a plugin row, not the MCP server
+
+The MCP row (`mcp-mirroir`) already reaches the same engine, so a plugin has to earn its place. It buys
+four things the row cannot:
+
+|                        | MCP row                                  | plugin row                                                                     |
+| ---------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
+| Tools in every request | 45                                       | 15 (+9 behind `advancedTools`), ≈2.9k tokens of schema instead of ≈11.5k       |
+| Names / descriptions   | `mcp__mirroir__describe_screen`, English | `iphone_screen`, English or Chinese (`language`)                               |
+| Risk gate              | upstream `permissions.json` only         | + DSH approval prompts per tool class (`ask` / `never`, audited)               |
+| After an action        | read the screen again                    | the reply carries `<surface>`: the screen now, what appeared, what disappeared |
+
+The numbers were measured with `mirroir-mcp 0.53.0` on both sides (name + description + parameter
+schema; 4 chars per token); `src/tools/specs.test.ts` asserts the budget, so it cannot drift silently.
+The curated surface is what a model actually needs to work a phone; the rest stays reachable through
+`iphone_raw`. This reasoning is for maintainers — the README states the benefit without the
+comparison.
+
 ## Why the engine is a bundled child process
 
 `mirroir-mcp` owns screen capture, Vision OCR, accessibility-driven input and the device behaviour.
@@ -175,12 +193,21 @@ configuration marks as risky, and the host applies the session policy (`ask` →
 fail closed when none exist; `never` → deterministic rejection), audits both outcomes, and renders the
 prompt. `approvals: sensitive | all | none` decides which tools ask; read-only tools never do.
 
+| `approvals`           | Asks for                                                                                                                                                           |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sensitive` (default) | `iphone_run`, `iphone_raw` (anything that changes the phone), `iphone_app` reset/restart, `iphone_record`, target switches, network changes, gestures, note writes |
+| `all`                 | every action that changes the phone                                                                                                                                |
+| `none`                | nothing; the engine's own `permissions.json` remains the only gate                                                                                                 |
+
 A spec may override its class per call (`resolveApproval`): `iphone_app` asks for `reset` and `restart`
 but not for the app switcher, and `iphone_target` asks for `switch` but not for `list`. For
 `iphone_raw`, the engine's own `annotations.readOnlyHint` decides: a read-only upstream tool never
 prompts, so exploring with `iphone_raw` stays cheap. Recording is the deliberate exception — upstream
 calls it read-only because it does not touch the phone, but it writes a `.mov` on the Mac, so
 `start_recording`/`stop_recording` always ask. A catalogue that cannot be read fails closed (asks).
+
+The plugin never passes `--dangerously-skip-permissions`/`--yolo`; upstream `deny`, `blockedApps`,
+`perApp` and `driving` rules stay enforced.
 
 ## Two clients, one phone
 
