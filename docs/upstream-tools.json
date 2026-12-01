@@ -1,12 +1,12 @@
 {
   "generatedBy": "scripts/sync-upstream.mjs",
-  "generatedAt": "2026-11-30T14:07:02.527Z",
+  "generatedAt": "2026-12-01T03:09:04.722Z",
   "server": {
     "name": "mirroir-mcp",
-    "version": "0.52.0",
+    "version": "0.53.0",
     "protocolVersion": "2025-11-25"
   },
-  "toolCount": 43,
+  "toolCount": 45,
   "tools": [
     {
       "name": "calibrate_component",
@@ -18,13 +18,15 @@
       "required": [
         "component_path"
       ],
+      "readOnly": true,
       "descriptionLength": 312
     },
     {
       "name": "check_health",
       "parameters": [],
       "required": [],
-      "descriptionLength": 233
+      "readOnly": true,
+      "descriptionLength": 263
     },
     {
       "name": "classify_screen",
@@ -32,6 +34,7 @@
         "target"
       ],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 258
     },
     {
@@ -46,6 +49,7 @@
         "text_only"
       ],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 1293
     },
     {
@@ -59,6 +63,7 @@
         "x",
         "y"
       ],
+      "readOnly": false,
       "descriptionLength": 208
     },
     {
@@ -77,6 +82,7 @@
         "to_x",
         "to_y"
       ],
+      "readOnly": false,
       "descriptionLength": 276
     },
     {
@@ -102,6 +108,7 @@
       "required": [
         "action"
       ],
+      "readOnly": false,
       "descriptionLength": 490
     },
     {
@@ -110,12 +117,14 @@
         "topic"
       ],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 316
     },
     {
       "name": "get_orientation",
       "parameters": [],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 217
     },
     {
@@ -126,6 +135,7 @@
       "required": [
         "name"
       ],
+      "readOnly": true,
       "descriptionLength": 301
     },
     {
@@ -138,6 +148,7 @@
       "required": [
         "keys"
       ],
+      "readOnly": false,
       "descriptionLength": 496
     },
     {
@@ -148,18 +159,21 @@
       "required": [
         "name"
       ],
+      "readOnly": false,
       "descriptionLength": 947
     },
     {
       "name": "list_skills",
       "parameters": [],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 366
     },
     {
       "name": "list_targets",
       "parameters": [],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 267
     },
     {
@@ -169,6 +183,7 @@
         "seconds"
       ],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 569
     },
     {
@@ -183,6 +198,7 @@
         "x",
         "y"
       ],
+      "readOnly": false,
       "descriptionLength": 267
     },
     {
@@ -197,6 +213,7 @@
         "action",
         "until"
       ],
+      "readOnly": false,
       "descriptionLength": 264
     },
     {
@@ -207,6 +224,7 @@
       "required": [
         "url"
       ],
+      "readOnly": false,
       "descriptionLength": 180
     },
     {
@@ -222,30 +240,35 @@
         "x",
         "y"
       ],
+      "readOnly": false,
       "descriptionLength": 529
     },
     {
       "name": "press_app_switcher",
       "parameters": [],
       "required": [],
+      "readOnly": false,
       "descriptionLength": 137
     },
     {
       "name": "press_back",
       "parameters": [],
       "required": [],
+      "readOnly": false,
       "descriptionLength": 420
     },
     {
       "name": "press_home",
       "parameters": [],
       "required": [],
+      "readOnly": false,
       "descriptionLength": 260
     },
     {
       "name": "press_key",
       "parameters": [
         "expect",
+        "expect_change",
         "expect_timeout",
         "key",
         "modifiers"
@@ -253,7 +276,18 @@
       "required": [
         "key"
       ],
-      "descriptionLength": 597
+      "readOnly": false,
+      "descriptionLength": 682
+    },
+    {
+      "name": "read_clipboard",
+      "parameters": [
+        "select_all",
+        "timeout"
+      ],
+      "required": [],
+      "readOnly": false,
+      "descriptionLength": 605
     },
     {
       "name": "record_step",
@@ -272,6 +306,7 @@
         "step_index",
         "type"
       ],
+      "readOnly": false,
       "descriptionLength": 569
     },
     {
@@ -282,6 +317,7 @@
       "required": [
         "name"
       ],
+      "readOnly": false,
       "descriptionLength": 257
     },
     {
@@ -290,6 +326,7 @@
         "timeout"
       ],
       "required": [],
+      "readOnly": false,
       "descriptionLength": 430
     },
     {
@@ -305,6 +342,7 @@
         "x",
         "y"
       ],
+      "readOnly": false,
       "descriptionLength": 449
     },
     {
@@ -316,7 +354,8 @@
       "required": [
         "steps"
       ],
-      "descriptionLength": 990
+      "readOnly": false,
+      "descriptionLength": 1133
     },
     {
       "name": "save_compiled",
@@ -328,6 +367,7 @@
       "required": [
         "skill_name"
       ],
+      "readOnly": false,
       "descriptionLength": 462
     },
     {
@@ -341,6 +381,7 @@
         "note",
         "topic"
       ],
+      "readOnly": false,
       "descriptionLength": 280
     },
     {
@@ -351,6 +392,7 @@
         "settle_ms"
       ],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 701
     },
     {
@@ -364,7 +406,17 @@
       "required": [
         "label"
       ],
+      "readOnly": false,
       "descriptionLength": 465
+    },
+    {
+      "name": "scroll_to_top",
+      "parameters": [
+        "max_taps"
+      ],
+      "required": [],
+      "readOnly": false,
+      "descriptionLength": 494
     },
     {
       "name": "set_network",
@@ -374,18 +426,21 @@
       "required": [
         "mode"
       ],
+      "readOnly": false,
       "descriptionLength": 678
     },
     {
       "name": "shake",
       "parameters": [],
       "required": [],
+      "readOnly": false,
       "descriptionLength": 224
     },
     {
       "name": "spotlight",
       "parameters": [],
       "required": [],
+      "readOnly": false,
       "descriptionLength": 99
     },
     {
@@ -394,18 +449,21 @@
         "output_path"
       ],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 277
     },
     {
       "name": "status",
       "parameters": [],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 131
     },
     {
       "name": "stop_recording",
       "parameters": [],
       "required": [],
+      "readOnly": true,
       "descriptionLength": 272
     },
     {
@@ -414,6 +472,7 @@
         "cursor_mode",
         "duration_ms",
         "expect",
+        "expect_change",
         "expect_timeout",
         "from_x",
         "from_y",
@@ -426,7 +485,8 @@
         "to_x",
         "to_y"
       ],
-      "descriptionLength": 696
+      "readOnly": false,
+      "descriptionLength": 1028
     },
     {
       "name": "switch_target",
@@ -436,6 +496,7 @@
       "required": [
         "target"
       ],
+      "readOnly": false,
       "descriptionLength": 90
     },
     {
@@ -443,15 +504,18 @@
       "parameters": [
         "cursor_mode",
         "expect",
+        "expect_change",
         "expect_timeout",
         "image_region",
         "image_size",
+        "index",
         "text",
         "x",
         "y"
       ],
       "required": [],
-      "descriptionLength": 641
+      "readOnly": false,
+      "descriptionLength": 726
     },
     {
       "name": "touch",
@@ -464,6 +528,7 @@
       "required": [
         "action"
       ],
+      "readOnly": false,
       "descriptionLength": 548
     },
     {
@@ -476,6 +541,7 @@
       "required": [
         "text"
       ],
+      "readOnly": false,
       "descriptionLength": 1519
     }
   ]

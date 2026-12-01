@@ -11,7 +11,7 @@
         language: en # tool descriptions: en | zh
         surface: delta # screen read-back after an action: delta | after | none
         approvals: sensitive # ask before risky actions: sensitive | all | none
-        advancedTools: false # add iphone_gesture / iphone_notes / iphone_listen / iphone_network
+        advancedTools: false # add the 9 opt-in tools (gesture, touch, hold, record, measure, target, notes, listen, network)
         screenChars: 800
         deltaMax: 8
         timeoutMs: 120000

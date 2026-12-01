@@ -18,6 +18,7 @@ import { Engine } from '../engine/engine.js';
 import { describeError } from '../engine/result.js';
 import { buildToolDefinitions } from '../tools/build.js';
 import { selectSpecs } from '../tools/specs.js';
+import { TargetGuard } from '../tools/target.js';
 import { createLogger, type Logger } from '../util/log.js';
 import { registerApprovalGuard } from './approvals.js';
 import { describeConfig, resolveConfig, type PluginConfig } from './config.js';
@@ -111,8 +112,10 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
   };
 
   if (supported) {
+    const targets = new TargetGuard();
     const definitions = buildToolDefinitions({
       engine,
+      targets,
       language: config.language,
       surface: config.surface,
       screenChars: config.screenChars,
@@ -127,6 +130,7 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
     registerApprovalGuard(ctx, {
       mode: config.approvals,
       specs: selectSpecs(config.advancedTools),
+      engine,
       logger,
     });
     logger.info(

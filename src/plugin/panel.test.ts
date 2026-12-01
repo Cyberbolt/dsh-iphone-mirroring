@@ -14,7 +14,12 @@ import {
 
 const logger = createLogger('test-panel', () => undefined);
 
-const ENGINE: EngineSnapshot = { state: 'ready', restarts: 0, concurrencyWarning: false };
+const ENGINE: EngineSnapshot = {
+  state: 'ready',
+  generation: 1,
+  restarts: 0,
+  concurrencyWarning: false,
+};
 
 function state(overrides: Partial<PanelState> = {}): PanelState {
   return {

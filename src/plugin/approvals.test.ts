@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { catalog } from '../../test/helpers/catalog.js';
 import type { DshContext, PreToolDecision, ToolExecutionView } from '../dsh/contracts.js';
+import type { McpTool } from '../engine/client.js';
+import type { Engine } from '../engine/engine.js';
 import { ALL_SPECS, selectSpecs, type ToolSpec } from '../tools/specs.js';
 import { createLogger } from '../util/log.js';
 import { approvalPrompt, needsApproval, registerApprovalGuard } from './approvals.js';
@@ -87,6 +90,79 @@ describe('approvalPrompt', () => {
     if (prompt.kind !== 'ask') throw new Error('expected an ask');
     expect(prompt.reason).toContain('iphone_tap (Send)');
   });
+
+  it('asks before a reset or a mirroring restart, and not for the app switcher', () => {
+    const reset = approvalPrompt({
+      spec: spec('iphone_app'),
+      upstream: 'reset_app',
+      args: { action: 'reset', app: 'Settings' },
+      mode: 'sensitive',
+    });
+    expect(reset.kind).toBe('ask');
+    const restart = approvalPrompt({
+      spec: spec('iphone_app'),
+      upstream: 'restart_mirroring',
+      args: { action: 'restart' },
+      mode: 'sensitive',
+    });
+    expect(restart.kind).toBe('ask');
+    expect(
+      approvalPrompt({
+        spec: spec('iphone_app'),
+        upstream: 'press_app_switcher',
+        args: { action: 'switcher' },
+        mode: 'sensitive',
+      }),
+    ).toEqual({ kind: 'allow' });
+    expect(
+      approvalPrompt({
+        spec: spec('iphone_app'),
+        upstream: 'press_app_switcher',
+        args: { action: 'switcher' },
+        mode: 'all',
+      }).kind,
+    ).toBe('ask');
+  });
+
+  it('treats listing targets as a read and switching as risky', () => {
+    expect(
+      approvalPrompt({
+        spec: spec('iphone_target'),
+        upstream: 'list_targets',
+        args: { action: 'list' },
+        mode: 'all',
+      }),
+    ).toEqual({ kind: 'allow' });
+    expect(
+      approvalPrompt({
+        spec: spec('iphone_target'),
+        upstream: 'switch_target',
+        args: { action: 'switch', target: 'telegram' },
+        mode: 'sensitive',
+      }).kind,
+    ).toBe('ask');
+  });
+
+  it('never asks for a raw tool the engine annotates read-only', () => {
+    expect(
+      approvalPrompt({
+        spec: spec('iphone_raw'),
+        upstream: 'describe_screen',
+        args: { tool: 'describe_screen' },
+        mode: 'all',
+        readOnly: true,
+      }),
+    ).toEqual({ kind: 'allow' });
+    expect(
+      approvalPrompt({
+        spec: spec('iphone_raw'),
+        upstream: 'tap',
+        args: { tool: 'tap' },
+        mode: 'sensitive',
+        readOnly: false,
+      }).kind,
+    ).toBe('ask');
+  });
 });
 
 describe('registerApprovalGuard', () => {
@@ -96,6 +172,7 @@ describe('registerApprovalGuard', () => {
     mode: 'sensitive' | 'all' | 'none',
     name: string,
     args: unknown,
+    tools: readonly McpTool[] | Error = catalog(),
   ): Promise<PreToolDecision> {
     let listener:
       | ((
@@ -110,7 +187,17 @@ describe('registerApprovalGuard', () => {
         return () => undefined;
       },
     } as unknown as DshContext;
-    registerApprovalGuard(ctx, { mode, specs, logger });
+    registerApprovalGuard(ctx, {
+      mode,
+      specs,
+      engine: {
+        catalog: async () => {
+          if (tools instanceof Error) throw tools;
+          return tools;
+        },
+      } as unknown as Engine,
+      logger,
+    });
     if (listener === undefined) throw new Error('listener was not registered');
     return listener({ name, arguments: args }, async () => ASK);
   }
@@ -132,6 +219,31 @@ describe('registerApprovalGuard', () => {
 
   it('does not throw on a malformed raw call', async () => {
     const decision = await harness('sensitive', 'iphone_raw', {});
+    expect(decision.kind).toBe('ask');
+  });
+
+  it('lets a read-only raw call through without a prompt', async () => {
+    expect(await harness('sensitive', 'iphone_raw', { tool: 'describe_screen' })).toEqual(ASK);
+    expect(await harness('all', 'iphone_raw', { tool: 'status' })).toEqual(ASK);
+  });
+
+  it('asks before a raw call that changes the phone', async () => {
+    const decision = await harness('sensitive', 'iphone_raw', { tool: 'tap', args: { text: 'x' } });
+    expect(decision.kind).toBe('ask');
+  });
+
+  it('still asks before screen recording, which writes a file', async () => {
+    const decision = await harness('sensitive', 'iphone_raw', { tool: 'start_recording' });
+    expect(decision.kind).toBe('ask');
+  });
+
+  it('fails closed when the catalogue cannot be read', async () => {
+    const decision = await harness(
+      'sensitive',
+      'iphone_raw',
+      { tool: 'describe_screen' },
+      new Error('engine down'),
+    );
     expect(decision.kind).toBe('ask');
   });
 });

@@ -53,8 +53,8 @@ describe('lifecycle', () => {
     expect(payload.text).toContain('Connected');
     const snapshot = engine.snapshot();
     expect(snapshot.state).toBe('ready');
-    expect(snapshot.bin?.version).toBe('0.52.0');
-    expect(snapshot.serverVersion).toBe('0.52.0');
+    expect(snapshot.bin?.version).toBe('0.53.0');
+    expect(snapshot.serverVersion).toBe('0.53.0');
     expect(snapshot.protocolVersion).toBe('2025-11-25');
   });
 
@@ -92,8 +92,10 @@ describe('lifecycle', () => {
   it('restart drops the current child', async () => {
     const engine = makeEngine(fakeBin().path);
     await engine.call('status', {});
+    const before = engine.snapshot().generation;
     await engine.restart();
     expect(engine.snapshot().state).toBe('ready');
+    expect(engine.snapshot().generation).toBe(before + 1);
     const payload = readResult(await engine.call('status', {}));
     expect(payload.text).toContain('Connected');
   });

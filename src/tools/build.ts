@@ -1,11 +1,11 @@
 /**
  * Turn authored specs into registered tool definitions.
  *
- * One execution pattern serves every tool: read the screen first when the
- * surface mode asks for a delta, run the upstream call, read the screen again,
- * and answer with the upstream text plus the surface block. Failures become
- * thrown `EngineError`s, which the pipeline renders as an error result without
- * ending the turn.
+ * One execution pattern serves every tool: check the call against the engine's
+ * own catalogue, read the screen first when the surface mode asks for a delta,
+ * run the upstream call, read the screen again, and answer with the upstream
+ * text plus the surface block. Failures become thrown `EngineError`s, which the
+ * pipeline renders as an error result without ending the turn.
  */
 
 import type {
@@ -23,6 +23,7 @@ import { boundText, joinSections, toModelError } from './format.js';
 import { paramsToSchema } from './params.js';
 import { upstreamFor, selectSpecs, type ToolLanguage, type ToolSpec } from './specs.js';
 import { formatSurface, parseScreen } from './surface.js';
+import type { TargetGuard } from './target.js';
 
 /** Upstream calls used to read the screen around an action. */
 const SCREEN_TOOL = 'describe_screen';
@@ -44,6 +45,8 @@ type SurfaceConfig = 'delta' | 'after' | 'none';
 
 export interface ToolDeps {
   readonly engine: Engine;
+  /** Which target the engine drives, so curated tools never act on a macOS window. */
+  readonly targets: TargetGuard;
   readonly language: ToolLanguage;
   readonly surface: SurfaceConfig;
   readonly screenChars: number;
@@ -104,7 +107,8 @@ async function runSpec(
   // Argument rules first: a malformed call must never reach the phone.
   const upstream = upstreamFor(spec, args);
   const upstreamArgs = spec.build(args);
-  if (spec.name === 'iphone_raw') await assertKnownTool(upstream, deps, exec);
+  await assertUpstreamSupports(upstream, upstreamArgs, deps, exec);
+  assertCuratedTarget(spec, deps);
 
   const plan = surfacePlan(spec, args, deps);
   const before = plan.before ? await readScreen(deps, exec).catch(() => null) : null;
@@ -126,6 +130,8 @@ async function runSpec(
     throw toModelError(new EngineError('upstream', text, hint === undefined ? {} : { hint }));
   }
 
+  deps.targets.record(upstream, upstreamArgs, payload.text, deps.engine.snapshot());
+
   const after = plan.after ? await readScreen(deps, exec).catch(() => null) : null;
   const surface = plan.after
     ? formatSurface({ before, after, screenChars: deps.screenChars, deltaMax: deps.deltaMax })
@@ -140,7 +146,7 @@ async function runSpec(
   }
 
   return {
-    text: joinSections(boundText(payload.text), surface, imageNote),
+    text: joinSections(boundText(payload.text), targetNote(spec, deps), surface, imageNote),
     ...(imageRef === undefined ? {} : { image: imageRef }),
   };
 }
@@ -186,18 +192,80 @@ async function admitImage(
   }
 }
 
-async function assertKnownTool(
+/**
+ * Tools the guard leaves alone: `iphone_status` reports where the engine is,
+ * `iphone_target` is how a target is chosen, and `iphone_raw` is the explicit
+ * escape hatch for whatever the curated surface does not cover.
+ */
+const TARGET_FREE_TOOLS = new Set(['iphone_status', 'iphone_target', 'iphone_raw']);
+
+function assertCuratedTarget(spec: ToolSpec, deps: ToolDeps): void {
+  if (TARGET_FREE_TOOLS.has(spec.name)) return;
+  try {
+    deps.targets.assertIphone(deps.engine.snapshot());
+  } catch (error) {
+    // The model sees the message, not the hint field, so fold the hint in.
+    throw toModelError(error);
+  }
+}
+
+/** Tell the model when it is talking to a target other than the iPhone. */
+function targetNote(spec: ToolSpec, deps: ToolDeps): string | undefined {
+  if (spec.name !== 'iphone_status') return undefined;
+  const active = deps.targets.activeTarget;
+  if (active === 'iphone') return undefined;
+  return `Active target: "${active}". Curated iphone_* tools are paused until you switch back to "iphone".`;
+}
+
+/**
+ * Check the call against the installed engine's own catalogue before sending it.
+ *
+ * Two failures this turns into a sentence instead of an upstream mystery: a
+ * tool the engine does not have, and a parameter an older engine does not
+ * accept (the 0.53-only `index`, `expect_change`, `read_clipboard`,
+ * `scroll_to_top`). The catalogue is cached by the client, so this costs one
+ * lookup per engine process. `target` is a registry-level argument every tool
+ * accepts, so it is always allowed.
+ */
+async function assertUpstreamSupports(
   upstream: string,
+  args: Record<string, unknown>,
   deps: ToolDeps,
   exec: ToolRunContext,
 ): Promise<void> {
   const tools = await deps.engine.catalog({ signal: exec.signal });
-  if (tools.some((tool) => tool.name === upstream)) return;
-  const names = tools.map((tool) => tool.name);
-  throw new EngineError('tool-not-found', `No upstream tool named "${upstream}".`, {
-    hint:
-      names.length === 0
-        ? 'The engine reported no tools; call `iphone_status` with `deep: true`.'
-        : `Available: ${names.join(', ')}`,
-  });
+  const tool = tools.find((entry) => entry.name === upstream);
+  if (tool === undefined) {
+    const names = tools.map((entry) => entry.name);
+    throw toModelError(
+      new EngineError('tool-not-found', `No upstream tool named "${upstream}".`, {
+        hint:
+          names.length === 0
+            ? 'The engine reported no tools; call `iphone_status` with `deep: true`.'
+            : `Available: ${names.join(', ')}`,
+      }),
+    );
+  }
+  const properties = schemaProperties(tool.inputSchema);
+  if (properties === undefined) return;
+  const allowed = new Set([...properties, 'target']);
+  const unsupported = Object.keys(args).filter((key) => !allowed.has(key));
+  if (unsupported.length === 0) return;
+  throw toModelError(
+    new EngineError(
+      'param-unsupported',
+      `The installed mirroir-mcp does not accept ${unsupported.map((key) => `\`${key}\``).join(', ')} on \`${upstream}\`.`,
+      {
+        hint: `Supported: ${[...allowed].join(', ')}. Upgrade with \`brew upgrade mirroir-mcp\` or \`npm install -g mirroir-mcp@latest\` for newer parameters.`,
+      },
+    ),
+  );
+}
+
+/** The declared parameter names of an upstream tool, when it declares any. */
+function schemaProperties(schema: unknown): readonly string[] | undefined {
+  if (typeof schema !== 'object' || schema === null) return undefined;
+  const properties = (schema as { properties?: unknown }).properties;
+  if (typeof properties !== 'object' || properties === null) return undefined;
+  return Object.keys(properties as Record<string, unknown>);
 }

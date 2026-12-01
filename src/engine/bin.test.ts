@@ -116,7 +116,7 @@ describe('versions', () => {
     const bin = createFakeBin();
     bins.push(bin);
     const probe = await probeVersion(bin.path);
-    expect(probe.version).toBe('0.52.0');
+    expect(probe.version).toBe('0.53.0');
   });
 
   it('reports no version when the binary cannot run', async () => {

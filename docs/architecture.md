@@ -6,8 +6,9 @@ to the native engine.
 ```text
 DSH host
 └─ plugin row `iphone-mirroring`          src/index.ts · src/plugin/apply.ts
-   ├─ tools (13, +4 advanced)             src/tools/specs.ts → build.ts
+   ├─ tools (15, +9 advanced)             src/tools/specs.ts → build.ts
    ├─ approval guard                      src/plugin/approvals.ts   (tools/pre-execute)
+   ├─ target guard                        src/tools/target.ts
    ├─ skill `iphone-mirroring`            src/plugin/skill-manual.ts
    ├─ panel route + doctor                src/plugin/panel.ts · doctor.ts
    └─ Engine                              src/engine/engine.ts
@@ -49,14 +50,30 @@ which upstream tool it calls, how its arguments map, its approval class and its 
 One execution pattern serves all of them (`src/tools/build.ts`):
 
 1. validate arguments and map them (`spec.build`), so a malformed call never reaches the phone;
-2. read the screen first when the mode asks for a delta (skipped when `expect` already waits);
-3. call the upstream tool;
-4. read the screen again and append the `<surface>` block;
-5. attach the first image block through `ctx.attachments` and return `{ text, image? }`.
+2. check the call against the installed engine's catalogue (see below);
+3. refuse curated tools while the engine drives something that is not the iPhone;
+4. read the screen first when the mode asks for a delta (skipped when `expect` already waits);
+5. call the upstream tool;
+6. read the screen again and append the `<surface>` block;
+7. record the target a successful call leaves behind;
+8. attach the first image block through `ctx.attachments` and return `{ text, image? }`.
 
-`iphone_raw` resolves its upstream name at call time and validates it against the engine's
-`tools/list`, so upstream additions are reachable without a plugin release, and a removed tool fails
-with the available list instead of a JSON-RPC error.
+### Catalogue preflight
+
+`engine.catalog()` (one `tools/list` per child process, cached by the client) is checked before every
+call: the tool must exist, and every argument name must appear in that tool's `inputSchema.properties`
+(`target` is a registry-level argument and is always allowed). A parameter added in a newer release —
+`tap.index`, `expect_change`, `read_clipboard`, `scroll_to_top` — therefore fails on an older engine with
+"upgrade mirroir-mcp", not with an opaque upstream error. `iphone_raw` gains the same check, so a typo in
+its `args` is caught by the plugin, and a removed tool fails with the available list.
+
+### Target guard
+
+Upstream can switch the engine to a macOS window (`switch_target`). The curated tools are iPhone-shaped,
+so `src/tools/target.ts` remembers the target the plugin itself switched to, refuses curated calls with
+`target-mismatch` while it is not the iPhone, and lets `iphone_raw`, `iphone_target` and `iphone_status`
+through. `iphone_status` names the active target in that state. The guard resets when the engine process
+changes: `Engine.snapshot().generation` increments on every successful start and is compared on each call.
 
 ## Read-back (`surface`)
 
@@ -81,6 +98,13 @@ configuration marks as risky, and the host applies the session policy (`ask` →
 fail closed when none exist; `never` → deterministic rejection), audits both outcomes, and renders the
 prompt. `approvals: sensitive | all | none` decides which tools ask; read-only tools never do.
 
+A spec may override its class per call (`resolveApproval`): `iphone_app` asks for `reset` and `restart`
+but not for the app switcher, and `iphone_target` asks for `switch` but not for `list`. For
+`iphone_raw`, the engine's own `annotations.readOnlyHint` decides: a read-only upstream tool never
+prompts, so exploring with `iphone_raw` stays cheap. Recording is the deliberate exception — upstream
+calls it read-only because it does not touch the phone, but it writes a `.mov` on the Mac, so
+`start_recording`/`stop_recording` always ask. A catalogue that cannot be read fails closed (asks).
+
 ## Panel and its trust boundary
 
 `webServer.register({ kind: 'exact', path: '/dsh-iphone-mirroring/panel', handler })` serves JSON to
@@ -94,6 +118,16 @@ probe the connection, restart the engine, copy the install command.
 attachments, skills, web routes, `ctx.effect`/`inject`/`get`/`on`), verified against DSH 0.2.2-rc.5.
 Keeping them local is what makes the plugin dependency-free: a linked checkout installs and runs
 without `node_modules`.
+
+## Drift
+
+`docs/upstream-tools.json` is generated from a real engine by `scripts/sync-upstream.mjs` (spawned with a
+throw-away `HOME` whose `permissions.json` allows every tool, so the catalogue is not shaped by the
+developer's own permissions). It records names, parameters, required flags, the read-only annotation and
+the description length. `pnpm test` fails when a curated tool calls a tool or argument the baseline does
+not list; `pnpm check:upstream` re-probes the installed engine and fails on added/removed tools, changed
+parameters, required flags, annotations or engine version; `.github/workflows/upstream.yml` runs that
+weekly against the latest release.
 
 ## Extending the engine
 

@@ -5,8 +5,9 @@
 ```text
 DSH 宿主
 └─ 插件行 `iphone-mirroring`          src/index.ts · src/plugin/apply.ts
-   ├─ 工具（13 个，+4 个高级）          src/tools/specs.ts → build.ts
+   ├─ 工具（15 个，+9 个高级）          src/tools/specs.ts → build.ts
    ├─ 审批守卫                          src/plugin/approvals.ts   （tools/pre-execute）
+   ├─ 目标守卫                          src/tools/target.ts
    ├─ 技能 `iphone-mirroring`          src/plugin/skill-manual.ts
    ├─ 面板路由 + doctor                 src/plugin/panel.ts · doctor.ts
    └─ Engine                            src/engine/engine.ts
@@ -44,13 +45,27 @@ MCP 在这里没有值得另造的非 MCP 传输：插件直接用二进制本�
 `src/tools/build.ts` 用同一套执行流程服务所有工具：
 
 1. 校验并映射参数（`spec.build`），畸形调用永远到不了手机；
-2. 需要 delta 时先读一次屏（给了 `expect` 就跳过，因为上游已经在等目标出现）；
-3. 调用上游工具；
-4. 再读一次屏，追加 `<surface>`；
-5. 第一个 image block 经 `ctx.attachments` 落盘，返回 `{ text, image? }`。
+2. 用已装引擎自己的目录预检这次调用（见下）；
+3. 目标不是 iPhone 时，精选工具直接拒绝；
+4. 需要 delta 时先读一次屏（给了 `expect` 就跳过，因为上游已经在等目标出现）；
+5. 调用上游工具；
+6. 再读一次屏，追加 `<surface>`；
+7. 记录这次成功调用留下的活动目标；
+8. 第一个 image block 经 `ctx.attachments` 落盘，返回 `{ text, image? }`。
 
-`iphone_raw` 在调用时解析上游工具名，并用引擎的 `tools/list` 校验：上游新增工具无需发版即可用，
-上游删掉工具会带着可用清单报错，而不是丢一句 JSON-RPC 错误。
+### 目录预检
+
+每次调用前都会查 `engine.catalog()`（每个子进程一次 `tools/list`，客户端缓存）：工具必须存在，每个参数名
+必须出现在该工具的 `inputSchema.properties` 里（`target` 是注册表层参数，永远放行）。于是新版本才有的参数
+——`tap.index`、`expect_change`、`read_clipboard`、`scroll_to_top`——在旧引擎上会得到「升级 mirroir-mcp」，
+而不是一条看不懂的上游报错。`iphone_raw` 同样受益：`args` 写错会被插件先拦住，工具没了会带着可用清单报错。
+
+### 目标守卫
+
+上游可以把引擎切到某个 macOS 窗口（`switch_target`）。精选工具是 iPhone 形状的，所以 `src/tools/target.ts`
+记住插件自己切到过的目标：不是 iPhone 时用 `target-mismatch` 拒绝精选调用，只放行 `iphone_raw`、
+`iphone_target` 和 `iphone_status`（后者会说明当前目标）。引擎进程换代时守卫自动复位：
+`Engine.snapshot().generation` 每次成功启动 +1，每次调用都对照一次。
 
 ## 回读（surface）
 
@@ -73,6 +88,11 @@ Visible: 设置 · 通用 · 无线局域网 · …
 策略（`ask` → 交给配置的答案器，没有答案器就 fail-closed；`never` → 确定性拒绝），审计一次问答，并渲染
 提示。`approvals: sensitive | all | none` 决定哪些工具要问；只读工具永远不问。
 
+一个 spec 可以按动作临时改等级（`resolveApproval`）：`iphone_app` 的 `reset`/`restart` 要问，切换器不问；
+`iphone_target` 的 `switch` 要问，`list` 不问。`iphone_raw` 则由引擎自己的 `annotations.readOnlyHint` 决定：
+只读的上游工具永远不问，所以用 raw 探索不会每次都弹窗。录制是刻意的例外——上游把它标成只读（确实不动手机），
+但它会在 Mac 上写 `.mov`，所以 `start_recording`/`stop_recording` 一律要问。目录读不到时 fail-closed（询问）。
+
 ## 面板与信任边界
 
 `webServer.register({ kind: 'exact', path: '/dsh-iphone-mirroring/panel', handler })` 为插件卡片提供
@@ -84,6 +104,14 @@ JSON。处理器只接受本机回环连接 + 回环 `Host`，跨站 `Origin` �
 `src/dsh/contracts.ts` 镜像了插件用到的 DSH 形状（工具定义、`tools/pre-execute`、附件、技能、web 路由、
 `ctx.effect`/`inject`/`get`/`on`），按 DSH 0.2.2-rc.5 校对。把这些契约放在本地，是插件「零运行时依赖」的
 代价与前提：linked 安装不需要 `node_modules` 就能跑。
+
+## 漂移
+
+`docs/upstream-tools.json` 由 `scripts/sync-upstream.mjs` 从真实引擎生成（用一次性的临时 `HOME` 跑，
+其中的 `permissions.json` 放行所有工具，这样目录不会被开发者本机的权限文件塑形）。文件记录工具名、参数、
+required、只读注解和描述长度。精选工具引用了基线里没有的工具或参数，`pnpm test` 就失败；
+`pnpm check:upstream` 重新探测已装引擎，工具增删、参数/required/注解/引擎版本变化都会失败；
+`.github/workflows/upstream.yml` 每周对最新发布跑一次。
 
 ## 换引擎
 

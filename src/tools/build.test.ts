@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { catalog, without } from '../../test/helpers/catalog.js';
+import type { EngineSnapshot } from '../engine/engine.js';
 import type { ToolDefinition } from '../dsh/contracts.js';
 import type { Engine } from '../engine/engine.js';
-import type { McpCallResult } from '../engine/client.js';
+import type { McpCallResult, McpTool } from '../engine/client.js';
 import { EngineError } from '../engine/errors.js';
 import { createLogger } from '../util/log.js';
 import { buildToolDefinitions, type ToolDeps } from './build.js';
+import { TargetGuard } from './target.js';
 
 const logger = createLogger('test-tools', () => undefined);
 
@@ -23,20 +26,21 @@ const TEXT = (value: string): McpCallResult => ({
   isError: false,
 });
 
+const READY: EngineSnapshot = {
+  state: 'ready',
+  generation: 1,
+  restarts: 0,
+  concurrencyWarning: false,
+};
+
 function stubEngine(
   handler: (
     name: string,
     args: Record<string, unknown>,
     index: number,
   ) => McpCallResult | Promise<McpCallResult>,
-  catalog: readonly string[] = [
-    'status',
-    'check_health',
-    'describe_screen',
-    'screenshot',
-    'tap',
-    'long_press',
-  ],
+  tools: readonly McpTool[] = catalog(),
+  snapshot: () => EngineSnapshot = () => READY,
 ): Stub {
   const calls: StubCall[] = [];
   const engine = {
@@ -44,10 +48,10 @@ function stubEngine(
       calls.push({ name, args });
       return handler(name, args, calls.length);
     },
-    async catalog(): Promise<{ name: string }[]> {
-      return catalog.map((name) => ({ name }));
+    async catalog(): Promise<readonly McpTool[]> {
+      return tools;
     },
-    snapshot: () => ({ state: 'ready', restarts: 0, concurrencyWarning: false }),
+    snapshot,
     health: async () => ({ ok: true }),
     restart: async () => undefined,
     close: async () => undefined,
@@ -58,6 +62,7 @@ function stubEngine(
 function deps(engine: Engine, overrides: Partial<ToolDeps> = {}): ToolDeps {
   return {
     engine,
+    targets: new TargetGuard(),
     language: 'en',
     surface: 'delta',
     screenChars: 400,
@@ -87,7 +92,7 @@ describe('buildToolDefinitions', () => {
   it('registers the default surface and validates its output schema', () => {
     const { engine } = stubEngine(() => TEXT('ok'));
     const definitions = buildToolDefinitions(deps(engine));
-    expect(definitions).toHaveLength(13);
+    expect(definitions).toHaveLength(15);
     for (const definition of definitions) {
       expect(definition.parameters.type).toBe('object');
       expect(definition.output.schema.type).toBe('object');
@@ -291,5 +296,192 @@ describe('iphone_raw', () => {
     };
     expect(value.text).toContain('Long pressed');
     expect(calls.map((call) => call.name)).toEqual(['long_press', 'describe_screen']);
+  });
+});
+
+describe('catalogue preflight', () => {
+  it('rejects a parameter the installed engine does not declare', async () => {
+    const { engine, calls } = stubEngine(() => TEXT('ok'), without({ params: { tap: ['index'] } }));
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const error = await definition.execute({ text: 'Edit', index: 2 }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(EngineError);
+    expect((error as EngineError).code).toBe('param-unsupported');
+    expect((error as EngineError).message).toContain('`index`');
+    expect((error as EngineError).hint).toContain('upgrade');
+    // The model sees the message, so the hint has to be folded into it.
+    expect((error as EngineError).message).toContain('Upgrade with');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('rejects a tool the engine no longer has', async () => {
+    const { engine } = stubEngine(() => TEXT('ok'), without({ tools: ['scroll_to_top'] }));
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_scroll_to');
+    const error = await definition.execute({ to_top: true }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).code).toBe('tool-not-found');
+    expect((error as EngineError).hint).toContain('Available:');
+    expect((error as EngineError).message).toContain('Available:');
+  });
+
+  it('lets a raw call name the registry-level target argument', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_raw');
+    await definition.execute(
+      { tool: 'tap', args: { text: 'x', target: 'xr' } },
+      { signal: SIGNAL },
+    );
+    expect(calls.some((call) => call.name === 'tap')).toBe(true);
+  });
+});
+
+describe('argument rules', () => {
+  const cases: readonly [string, Record<string, unknown>, RegExp][] = [
+    ['iphone_tap', { index: 2 }, /text/],
+    ['iphone_tap', { text: 'x', expect: 'y', expect_change: true }, /expect_change/],
+    ['iphone_scroll_to', { to_top: true, label: 'x' }, /to_top/],
+    ['iphone_app', { action: 'reset' }, /app/],
+    ['iphone_touch', { action: 'begin' }, /x/],
+    ['iphone_hold', { keys: [] }, /keys/],
+    ['iphone_hold', { keys: ['w'], drag: { from_x: 1 } }, /drag/],
+    ['iphone_target', { action: 'switch' }, /target/],
+  ];
+
+  for (const [name, args, message] of cases) {
+    it(`rejects ${name} ${JSON.stringify(args)} before the engine is touched`, async () => {
+      const { engine, calls } = stubEngine(() => TEXT('ok'));
+      const definition = toolOf(buildToolDefinitions(deps(engine, { advancedTools: true })), name);
+      await expect(definition.execute(args, { signal: SIGNAL })).rejects.toThrow(message);
+      expect(calls).toHaveLength(0);
+    });
+  }
+});
+
+describe('new tool mappings', () => {
+  it('maps app actions onto their upstream tools', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),
+    );
+    const app = toolOf(buildToolDefinitions(deps(engine)), 'iphone_app');
+    await app.execute({ action: 'reset', app: 'Settings' }, { signal: SIGNAL });
+    await app.execute({ action: 'restart', timeout: 30 }, { signal: SIGNAL });
+    await app.execute({ action: 'switcher' }, { signal: SIGNAL });
+    const upstreams = calls
+      .filter((call) => call.name !== 'describe_screen')
+      .map((call) => [call.name, call.args]);
+    expect(upstreams).toEqual([
+      ['reset_app', { name: 'Settings' }],
+      ['restart_mirroring', { timeout: 30 }],
+      ['press_app_switcher', {}],
+    ]);
+  });
+
+  it('passes index and expect_change through to tap', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),
+    );
+    const tap = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    await tap.execute({ text: 'Edit', index: 2, expect_change: true }, { signal: SIGNAL });
+    expect(calls.find((call) => call.name === 'tap')?.args).toEqual({
+      text: 'Edit',
+      index: 2,
+      expect_change: true,
+    });
+  });
+
+  it('scrolls to the top through scroll_to_top', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),
+    );
+    const scroll = toolOf(buildToolDefinitions(deps(engine)), 'iphone_scroll_to');
+    await scroll.execute({ to_top: true, max_taps: 3 }, { signal: SIGNAL });
+    expect(calls.find((call) => call.name === 'scroll_to_top')?.args).toEqual({ max_taps: 3 });
+  });
+
+  it('reads the clipboard without reading the screen afterwards', async () => {
+    const { engine, calls } = stubEngine(() => TEXT('copied-text'));
+    const clipboard = toolOf(buildToolDefinitions(deps(engine)), 'iphone_clipboard');
+    const value = (await clipboard.execute(
+      { select_all: true, timeout: 5 },
+      { signal: SIGNAL },
+    )) as {
+      text: string;
+    };
+    expect(value.text).toBe('copied-text');
+    expect(calls).toEqual([{ name: 'read_clipboard', args: { select_all: true, timeout: 5 } }]);
+  });
+
+  it('passes a held drag through to hold_keys', async () => {
+    const { engine, calls } = stubEngine(() => TEXT('Held the keys'));
+    const hold = toolOf(buildToolDefinitions(deps(engine, { advancedTools: true })), 'iphone_hold');
+    await hold.execute(
+      {
+        keys: ['w'],
+        duration_ms: 500,
+        drag: { from_x: 1, from_y: 2, to_x: 3, to_y: 4 },
+      },
+      { signal: SIGNAL },
+    );
+    expect(calls.find((call) => call.name === 'hold_keys')?.args).toEqual({
+      keys: ['w'],
+      duration_ms: 500,
+      drag: { from_x: 1, from_y: 2, to_x: 3, to_y: 4 },
+    });
+  });
+
+  it('sends the phase of a held touch', async () => {
+    const { engine, calls } = stubEngine(() => TEXT('Touch end'));
+    const touch = toolOf(
+      buildToolDefinitions(deps(engine, { advancedTools: true })),
+      'iphone_touch',
+    );
+    await touch.execute({ action: 'end' }, { signal: SIGNAL });
+    await touch.execute({ action: 'move', x: 3, y: 4, duration_ms: 200 }, { signal: SIGNAL });
+    expect(calls.map((call) => call.args)).toEqual([
+      { action: 'end' },
+      { action: 'move', x: 3, y: 4, duration_ms: 200 },
+    ]);
+  });
+});
+
+describe('targets', () => {
+  const LIST = [
+    '- iphone (active): connected (348x766) [iPhone Mirroring; every tool]',
+    '- telegram: connected (1200x800) [macOS App; unsupported here: launch_app]',
+  ].join('\n');
+
+  it('pauses curated tools while another target is active, and says so in status', async () => {
+    const { engine } = stubEngine((name) => {
+      if (name === 'describe_screen') return TEXT(surfaceListing(['a']));
+      if (name === 'list_targets') return TEXT(LIST);
+      return TEXT('ok');
+    });
+    const tools = deps(engine, { advancedTools: true });
+    const definitions = buildToolDefinitions(tools);
+    const raw = toolOf(definitions, 'iphone_raw');
+    await raw.execute({ tool: 'switch_target', args: { target: 'telegram' } }, { signal: SIGNAL });
+
+    const tap = toolOf(definitions, 'iphone_tap');
+    const error = await tap.execute({ text: 'a' }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).code).toBe('target-mismatch');
+    expect((error as EngineError).message).toContain('telegram');
+    expect((error as EngineError).message).toContain('iphone_raw');
+
+    const status = toolOf(definitions, 'iphone_status');
+    const value = (await status.execute({}, { signal: SIGNAL })) as { text: string };
+    expect(value.text).toContain('Active target: "telegram"');
+
+    const target = toolOf(definitions, 'iphone_target');
+    await target.execute({ action: 'switch', target: 'iphone' }, { signal: SIGNAL });
+    await expect(tap.execute({ text: 'a' }, { signal: SIGNAL })).resolves.toBeDefined();
   });
 });

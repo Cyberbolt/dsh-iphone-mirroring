@@ -79,6 +79,31 @@ try {
     check(names.has(required), `upstream has ${required}`);
   }
 
+  // The 0.53 additions the plugin's newer parameters map onto.
+  if (probe.version !== undefined && isAtLeast(probe.version, '0.53.0')) {
+    for (const required of [
+      'scroll_to_top',
+      'read_clipboard',
+      'touch',
+      'hold_keys',
+      'measure',
+      'start_recording',
+      'stop_recording',
+      'press_app_switcher',
+      'spotlight',
+      'reset_app',
+      'restart_mirroring',
+      'list_targets',
+      'switch_target',
+    ]) {
+      check(names.has(required), `upstream has ${required}`);
+    }
+  }
+
+  const readOnly = (name) => tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint;
+  check(readOnly('describe_screen') === true, 'describe_screen is annotated read-only');
+  check(readOnly('tap') === false, 'tap is annotated as changing the phone');
+
   const status = readResult(await client.callTool('status', {}));
   check(status.text.length > 0, `status: ${status.text.split('\n')[0]?.slice(0, 80)}`);
 

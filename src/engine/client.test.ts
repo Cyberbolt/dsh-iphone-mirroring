@@ -44,7 +44,7 @@ describe('handshake', () => {
   it('negotiates the protocol and records the server identity', async () => {
     const client = await start();
     expect(client.protocolVersion).toBe('2025-11-25');
-    expect(client.serverInfo).toMatchObject({ name: 'fake-mirroir', version: '0.52.0' });
+    expect(client.serverInfo).toMatchObject({ name: 'fake-mirroir', version: '0.53.0' });
     expect(client.alive).toBe(true);
   });
 
@@ -82,6 +82,15 @@ describe('tools', () => {
     const first = await client.listTools();
     expect(first.map((tool) => tool.name)).toContain('describe_screen');
     expect(await client.listTools()).toBe(first);
+  });
+
+  it('keeps the read-only annotation the approval guard reasons about', async () => {
+    const client = await start();
+    const tools = await client.listTools();
+    expect(tools.find((tool) => tool.name === 'describe_screen')?.annotations).toEqual({
+      readOnlyHint: true,
+    });
+    expect(tools.find((tool) => tool.name === 'tap')?.annotations).toEqual({ readOnlyHint: false });
   });
 
   it('returns the text of a call', async () => {

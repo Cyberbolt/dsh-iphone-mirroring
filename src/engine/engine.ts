@@ -35,6 +35,12 @@ export interface EngineBinary {
 
 export interface EngineSnapshot {
   readonly state: EngineState;
+  /**
+   * How many children this facade has started. A new value means a new engine
+   * process, so any per-process state the tools kept (the active target) is
+   * stale and must be dropped.
+   */
+  readonly generation: number;
   readonly protocolVersion?: string;
   readonly serverVersion?: string;
   readonly restarts: number;
@@ -66,6 +72,7 @@ export class Engine {
   private lastError: string | undefined;
   private concurrencyWarning = false;
   private restartTimes: number[] = [];
+  private generation = 0;
   private nextAttemptAt = 0;
 
   constructor(options: EngineOptions) {
@@ -75,6 +82,7 @@ export class Engine {
   snapshot(): EngineSnapshot {
     return {
       state: this.state,
+      generation: this.generation,
       restarts: this.restartTimes.length,
       concurrencyWarning: this.concurrencyWarning,
       ...(this.protocolVersion === undefined ? {} : { protocolVersion: this.protocolVersion }),
@@ -236,6 +244,7 @@ export class Engine {
       this.restartTimes = [];
       this.nextAttemptAt = 0;
       this.lastError = undefined;
+      this.generation += 1;
       this.serverVersion = client.serverInfo.version;
       this.protocolVersion = client.protocolVersion;
       this.options.logger.info(

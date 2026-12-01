@@ -27,10 +27,17 @@ export const DEFAULT_PROTOCOL_VERSION = '2025-11-25';
 /** How long a poisoned child may live after its call was abandoned. */
 const POISON_GRACE_MS = 600;
 
+/** The part of MCP tool annotations this plugin acts on. */
+export interface McpToolAnnotations {
+  /** The tool only reads: it changes nothing on the device or the disk. */
+  readonly readOnlyHint?: boolean;
+}
+
 export interface McpTool {
   readonly name: string;
   readonly description?: string;
   readonly inputSchema?: unknown;
+  readonly annotations?: McpToolAnnotations;
 }
 
 export interface McpCallResult {
@@ -89,6 +96,18 @@ function str(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+/**
+ * Keep the annotations the plugin reasons about: `readOnlyHint` decides whether
+ * a raw call needs a DSH approval prompt. Everything else upstream publishes is
+ * dropped rather than mirrored into a shape this plugin does not act on.
+ */
+function readAnnotations(value: unknown): McpToolAnnotations | undefined {
+  const record = asRecord(value);
+  const readOnlyHint = record['readOnlyHint'];
+  if (typeof readOnlyHint !== 'boolean') return undefined;
+  return { readOnlyHint };
+}
+
 export class McpStdioClient {
   private readonly options: McpClientOptions;
   private readonly decoder = new NdjsonDecoder();
@@ -143,10 +162,12 @@ export class McpStdioClient {
         const name = str(record['name']);
         if (name === undefined) continue;
         const description = str(record['description']);
+        const annotations = readAnnotations(record['annotations']);
         list.push({
           name,
           ...(description === undefined ? {} : { description }),
           ...(record['inputSchema'] === undefined ? {} : { inputSchema: record['inputSchema'] }),
+          ...(annotations === undefined ? {} : { annotations }),
         });
       }
     }

@@ -9,6 +9,7 @@
 
 import type { DshContext, PreToolDecision, ToolExecutionView } from '../dsh/contracts.js';
 import type { Logger } from '../util/log.js';
+import type { Engine } from '../engine/engine.js';
 import type { ApprovalClass, ToolSpec } from '../tools/specs.js';
 import type { ConfigApprovals } from './config.js';
 
@@ -17,6 +18,12 @@ export interface ApprovalPrompt {
   readonly reason: string;
   readonly displayReason: { readonly en: string; readonly [locale: string]: string };
 }
+
+/**
+ * Raw calls to these tools are annotated read-only upstream (they do not touch
+ * the phone) but they write a file on the Mac, so they still ask.
+ */
+const RAW_ALWAYS_ASK = new Set(['start_recording', 'stop_recording']);
 
 /** Whether this class of tool asks for approval under `mode`. */
 export function needsApproval(approval: ApprovalClass, mode: ConfigApprovals): boolean {
@@ -39,9 +46,13 @@ export function approvalPrompt(input: {
   readonly upstream: string;
   readonly args: unknown;
   readonly mode: ConfigApprovals;
+  /** The raw upstream tool only reads: nothing on the phone or the disk changes. */
+  readonly readOnly?: boolean;
 }): ApprovalPrompt | { readonly kind: 'allow' } {
-  if (!needsApproval(input.spec.approval, input.mode)) return { kind: 'allow' };
   const args = recordOf(input.args);
+  const approval: ApprovalClass =
+    input.readOnly === true ? 'read' : (input.spec.resolveApproval?.(args) ?? input.spec.approval);
+  if (!needsApproval(approval, input.mode)) return { kind: 'allow' };
 
   if (input.spec.name === 'iphone_run') {
     const steps = Array.isArray(args['steps'])
@@ -74,7 +85,8 @@ export function approvalPrompt(input: {
     textOf(args['label']) ??
     textOf(args['app']) ??
     textOf(args['url']) ??
-    textOf(args['mode']);
+    textOf(args['mode']) ??
+    textOf(args['action']);
   const what = `${input.spec.name}${detail === undefined ? '' : ` (${detail.slice(0, 48)})`}`;
   return {
     kind: 'ask',
@@ -95,6 +107,7 @@ export function registerApprovalGuard(
   options: {
     readonly mode: ConfigApprovals;
     readonly specs: readonly ToolSpec[];
+    readonly engine: Engine;
     readonly logger: Logger;
   },
 ): void {
@@ -114,10 +127,42 @@ export function registerApprovalGuard(
           upstream = spec.upstream ?? exec.name;
         }
       }
-      const decision = approvalPrompt({ spec, upstream, args: exec.arguments, mode: options.mode });
+      // Only raw calls need the annotation, and only when an answer could change
+      // something: with `approvals: none` nothing asks, so do not start the
+      // engine from the approval path just to look it up.
+      const readOnly =
+        spec.name === 'iphone_raw' && options.mode !== 'none'
+          ? await rawIsReadOnly(upstream, options.engine, exec.signal)
+          : false;
+      const decision = approvalPrompt({
+        spec,
+        upstream,
+        args: exec.arguments,
+        mode: options.mode,
+        readOnly,
+      });
       if (decision.kind === 'allow') return next();
       options.logger.debug(`approval requested for ${exec.name}: ${decision.reason}`);
       return decision;
     },
   );
+}
+
+/**
+ * Whether a raw call only reads. The engine publishes a `readOnlyHint`
+ * annotation for every tool; a catalogue that cannot be read fails closed (the
+ * call asks), because a wrong "allow" is the expensive mistake.
+ */
+async function rawIsReadOnly(
+  upstream: string,
+  engine: Engine,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  if (RAW_ALWAYS_ASK.has(upstream)) return false;
+  try {
+    const tools = await engine.catalog(signal === undefined ? {} : { signal });
+    return tools.find((tool) => tool.name === upstream)?.annotations?.readOnlyHint === true;
+  } catch {
+    return false;
+  }
 }

@@ -14,6 +14,8 @@ export type EngineErrorCode =
   | 'aborted'
   | 'protocol'
   | 'tool-not-found'
+  | 'param-unsupported'
+  | 'target-mismatch'
   | 'upstream'
   | 'closed'
   | 'cooling-down';
@@ -68,6 +70,9 @@ export function hintFor(text: string): string | undefined {
   }
   if (/screen recording|accessibility|not permitted|operation not permitted|tcc/i.test(text)) {
     return 'macOS permission is missing. Run `mirroir-mcp doctor` in a terminal and grant Screen Recording / Accessibility to the app that runs mirroir-mcp (DeepSeek Harness).';
+  }
+  if (/permissions\.json|not enabled in the allow list/i.test(text)) {
+    return 'The installed mirroir-mcp hides that tool. Add it to `allow` in ~/.mirroir-mcp/permissions.json, or use an iphone_* tool that is already allowed.';
   }
   if (/unknown tool/i.test(value)) {
     return 'That upstream tool does not exist in this mirroir version. Call `iphone_status` with `deep: true`, or use a name listed by the installed engine.';

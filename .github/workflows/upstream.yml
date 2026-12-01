@@ -1,0 +1,37 @@
+name: upstream
+
+# Weekly canary: does the latest mirroir-mcp still expose the catalogue that
+# docs/upstream-tools.json records? A failure here is the reminder to refresh the
+# baseline in a reviewed commit, instead of finding the drift through a broken
+# tap months later.
+#
+# The check only sends `tools/list`: no phone is needed, and the sync script
+# starts the engine with a throw-away HOME whose permissions.json allows every
+# tool, so the result does not depend on this machine's own permissions.
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  catalogue:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install the latest engine
+        run: npm install -g mirroir-mcp@latest
+
+      - name: Show the engine version
+        run: mirroir-mcp --version
+
+      - name: Compare the catalogue with the baseline
+        run: node scripts/sync-upstream.mjs --check

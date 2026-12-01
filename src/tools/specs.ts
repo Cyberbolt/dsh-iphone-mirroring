@@ -51,6 +51,8 @@ export interface ToolSpec {
   readonly describe: Readonly<Record<ToolLanguage, string>>;
   readonly params: Readonly<Record<string, ParamNode>>;
   readonly approval: ApprovalClass;
+  /** Per-action override, for one tool that does both reads and risky writes. */
+  readonly resolveApproval?: (args: Args) => ApprovalClass;
   readonly surface: SurfaceMode;
   readonly timeoutMs: number;
   /** Registered only when `advancedTools` is on. */
@@ -81,10 +83,14 @@ const pEnum = (values: readonly string[], description: string, required = false)
   enum: values,
   ...(required ? { required: true } : {}),
 });
-const pStringArray = (description: string, required = false): ParamNode => ({
+const pStringArray = (
+  description: string,
+  required = false,
+  itemDescription = 'One step, as written in the description.',
+): ParamNode => ({
   type: 'array',
   description,
-  items: { type: 'string', description: 'One step, as written in the description.' },
+  items: { type: 'string', description: itemDescription },
   ...(required ? { required: true } : {}),
 });
 const pNumberTuple = (description: string): ParamNode => ({
@@ -92,11 +98,59 @@ const pNumberTuple = (description: string): ParamNode => ({
   description,
   items: { type: 'number', description: 'A coordinate value.' },
 });
+/**
+ * A free-form object parameter, described in prose. Shaped like `iphone_raw`'s
+ * `args`, the one object parameter the host was already known to accept.
+ */
+const pObject = (description: string): ParamNode => ({ type: 'object', description });
 
 const EXPECT = pText(
   'Text that must appear after the action. The call waits for it, so a follow-up read is unnecessary.',
 );
 const EXPECT_TIMEOUT = pInteger('Seconds to wait for `expect` (default: the engine setting).');
+const EXPECT_CHANGE = pBoolean(
+  'Use instead of `expect` when you cannot name the text that follows: the call fails when the screen did not change.',
+);
+
+/**
+ * `expect` names the text that must follow; `expect_change` only asks for a
+ * different screen. They are alternatives upstream, so passing both is a usage
+ * error the model can fix instead of an upstream rejection.
+ */
+function expectArgs(args: Args): Record<string, unknown> {
+  const expect = argString(args, 'expect');
+  const expectChange = argBoolean(args, 'expect_change') === true ? true : undefined;
+  if (expect !== undefined && expectChange === true) {
+    throw new UsageError('Give either `expect` or `expect_change`, not both.');
+  }
+  return {
+    expect,
+    expect_change: expectChange,
+    expect_timeout: argInteger(args, 'expect_timeout'),
+  };
+}
+
+/** Validate the optional `drag` object `iphone_hold` passes to `hold_keys`. */
+function dragArgs(args: Args): Record<string, unknown> | undefined {
+  const value = args['drag'];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new UsageError('`drag` must be an object {from_x, from_y, to_x, to_y, button}.');
+  }
+  const record = value as Args;
+  const fromX = argNumber(record, 'from_x');
+  const fromY = argNumber(record, 'from_y');
+  const toX = argNumber(record, 'to_x');
+  const toY = argNumber(record, 'to_y');
+  if (fromX === undefined || fromY === undefined || toX === undefined || toY === undefined) {
+    throw new UsageError('`drag` needs from_x, from_y, to_x and to_y as numbers.');
+  }
+  const button = argString(record, 'button');
+  if (button !== undefined && button !== 'left' && button !== 'right') {
+    throw new UsageError('`drag.button` must be left or right.');
+  }
+  return compact({ from_x: fromX, from_y: fromY, to_x: toX, to_y: toY, button });
+}
 const IMAGE_SIZE = pNumberTuple(
   'When x/y were read off a screenshot: [width, height] of that image, so they can be converted to window points.',
 );
@@ -218,36 +272,47 @@ const CORE: readonly ToolSpec[] = [
     surface: 'delta',
     timeoutMs: 90_000,
     describe: {
-      en: 'Tap the phone: `text` finds and taps that visible text (exact, then case/accent-insensitive, then substring), or give `x`+`y` from `iphone_screen`. A miss lists the text that is on screen. The reply reports what changed on the screen.',
-      zh: '点手机：`text` 找到并点击屏幕上那段文字（先精确，再忽略大小写/重音，最后子串），或用 `iphone_screen` 给的 `x`+`y`。没匹配到会列出屏上现有文字，回包会说明屏幕变了什么。',
+      en: 'Tap the phone: `text` finds and taps that visible text (exact, then case/accent-insensitive, then substring), or give `x`+`y` from `iphone_screen`. A miss lists the text that is on screen. The reply reports what changed on the screen. When the same label shows more than once, pass `index` (1 = the first match).',
+      zh: '点手机：`text` 找到并点击屏幕上那段文字（先精确，再忽略大小写/重音，最后子串），或用 `iphone_screen` 给的 `x`+`y`。没匹配到会列出屏上现有文字，回包会说明屏幕变了什么。同名文字出现多次时用 `index` 指定第几个（1 = 第一个）。',
     },
     params: {
       text: pText('Visible text to tap, matched against what the screen shows.'),
+      index: pInteger(
+        'With `text`: which match to tap, in reading order (1 = the first). Default: the best match.',
+      ),
       x: pNumber('Point X in window points. Needs `y`.'),
       y: pNumber('Point Y in window points. Needs `x`.'),
       image_size: IMAGE_SIZE,
       image_region: IMAGE_REGION,
       expect: EXPECT,
+      expect_change: EXPECT_CHANGE,
       expect_timeout: EXPECT_TIMEOUT,
     },
     build: (args) => {
       const text = argString(args, 'text');
       const x = argNumber(args, 'x');
       const y = argNumber(args, 'y');
+      const index = argInteger(args, 'index');
       if (text !== undefined && x !== undefined) {
         throw new UsageError('Give either `text` or `x`+`y`, not both.');
       }
       if (text === undefined && (x === undefined || y === undefined)) {
         throw new UsageError('Give `text`, or both `x` and `y`.');
       }
+      if (index !== undefined) {
+        if (text === undefined) {
+          throw new UsageError('`index` picks among matches of `text`; give `text` too.');
+        }
+        if (index < 1) throw new UsageError('`index` starts at 1 for the first match.');
+      }
       return compact({
         text,
+        index,
         x: text === undefined ? x : undefined,
         y: text === undefined ? y : undefined,
         image_size: argNumberTuple(args, 'image_size', 2),
         image_region: argNumberTuple(args, 'image_region', 4),
-        expect: argString(args, 'expect'),
-        expect_timeout: argInteger(args, 'expect_timeout'),
+        ...expectArgs(args),
       });
     },
   },
@@ -293,14 +358,14 @@ const CORE: readonly ToolSpec[] = [
       ),
       modifiers: pStringArray('Modifier keys: command, shift, option, control.'),
       expect: EXPECT,
+      expect_change: EXPECT_CHANGE,
       expect_timeout: EXPECT_TIMEOUT,
     },
     build: (args) =>
       compact({
         key: requireString(args, 'key'),
         modifiers: argStringArray(args, 'modifiers'),
-        expect: argString(args, 'expect'),
-        expect_timeout: argInteger(args, 'expect_timeout'),
+        ...expectArgs(args),
       }),
   },
 
@@ -321,42 +386,59 @@ const CORE: readonly ToolSpec[] = [
       to_y: pNumberRequired('End Y in window points.'),
       duration_ms: pInteger('Duration in ms (default 300).'),
       expect: EXPECT,
+      expect_change: EXPECT_CHANGE,
       expect_timeout: EXPECT_TIMEOUT,
     },
     build: (args) =>
       compact({
         ...corners(args),
         duration_ms: argInteger(args, 'duration_ms'),
-        expect: argString(args, 'expect'),
-        expect_timeout: argInteger(args, 'expect_timeout'),
+        ...expectArgs(args),
       }),
   },
 
   {
     name: 'iphone_scroll_to',
     upstream: 'scroll_to',
+    upstreams: ['scroll_to', 'scroll_to_top'],
+    resolveUpstream: (args) =>
+      argBoolean(args, 'to_top') === true ? 'scroll_to_top' : 'scroll_to',
     approval: 'mutation',
     surface: 'delta',
     timeoutMs: 120_000,
     describe: {
-      en: 'Scroll until the given text shows on screen, then report the screen. `direction` says where that text is (down = further down the page), not which way the finger moves.',
-      zh: '一直滚到给定文字出现在屏幕上，然后回报屏幕。`direction` 指文字在哪边（down = 页面更下方），不是手指方向。',
+      en: 'Scroll until the given text shows on screen, then report the screen. `direction` says where that text is (down = further down the page), not which way the finger moves. `to_top: true` scrolls back to the top of the list instead of looking for a label.',
+      zh: '一直滚到给定文字出现在屏幕上，然后回报屏幕。`direction` 指文字在哪边（down = 页面更下方），不是手指方向。`to_top: true` 则滚回列表顶部，不找文字。',
     },
     params: {
-      label: pTextRequired('Text to scroll into view, matched by OCR as the screen shows it.'),
+      label: pText('Text to scroll into view, matched by OCR as the screen shows it.'),
       direction: pEnum(['down', 'up', 'left', 'right'], 'Where the text is (default down).'),
       max_scrolls: pInteger('Maximum scroll attempts (default 10).'),
       at: pNumberTuple(
         'Point to scroll at for a list inside the screen; defaults to the window centre.',
       ),
+      to_top: pBoolean('Scroll to the top of the list instead; do not combine with `label`.'),
+      max_taps: pInteger('With `to_top`: at most this many status-bar taps (default 5).'),
     },
-    build: (args) =>
-      compact({
+    build: (args) => {
+      if (argBoolean(args, 'to_top') === true) {
+        const conflicting = (['label', 'direction', 'max_scrolls', 'at'] as const).filter(
+          (key) => args[key] !== undefined,
+        );
+        if (conflicting.length > 0) {
+          throw new UsageError(
+            `\`to_top\` scrolls to the top; drop ${conflicting.map((key) => `\`${key}\``).join(', ')}.`,
+          );
+        }
+        return compact({ max_taps: argInteger(args, 'max_taps') });
+      }
+      return compact({
         label: requireString(args, 'label'),
         direction: argString(args, 'direction'),
         max_scrolls: argInteger(args, 'max_scrolls'),
         at: argNumberTuple(args, 'at', 2),
-      }),
+      });
+    },
   },
 
   {
@@ -419,14 +501,78 @@ const CORE: readonly ToolSpec[] = [
   },
 
   {
+    name: 'iphone_app',
+    upstream: 'press_app_switcher',
+    upstreams: ['press_app_switcher', 'spotlight', 'reset_app', 'restart_mirroring'],
+    resolveUpstream: (args) => {
+      const action = requireString(args, 'action');
+      if (action === 'switcher') return 'press_app_switcher';
+      if (action === 'spotlight') return 'spotlight';
+      if (action === 'reset') return 'reset_app';
+      if (action === 'restart') return 'restart_mirroring';
+      throw new UsageError('`action` must be one of switcher, spotlight, reset, restart.');
+    },
+    approval: 'mutation',
+    resolveApproval: (args) =>
+      argString(args, 'action') === 'reset' || argString(args, 'action') === 'restart'
+        ? 'sensitive'
+        : 'mutation',
+    surface: 'after',
+    timeoutMs: 120_000,
+    describe: {
+      en: 'Move between apps: `switcher` opens the app switcher, `spotlight` the search, `reset` force-quits the named `app` for a fresh state, `restart` reopens iPhone Mirroring when input stops landing. `restart` ends the session: ask the user first.',
+      zh: '应用层面操作：`switcher` 打开应用切换器，`spotlight` 打开搜索，`reset` 强制退出 `app` 回到干净状态，`restart` 在输入失效时重开 iPhone 镜像。`restart` 会中断会话：先问用户。',
+    },
+    params: {
+      action: pEnum(
+        ['switcher', 'spotlight', 'reset', 'restart'],
+        'Which app-level action to perform.',
+        true,
+      ),
+      app: pText('With `reset`: the app to force-quit, as shown on the Home Screen.'),
+      timeout: pInteger(
+        'With `restart`: seconds to wait for the mirror to reconnect (default 60).',
+      ),
+    },
+    build: (args) => {
+      const action = requireString(args, 'action');
+      if (action === 'reset') return { name: requireString(args, 'app') };
+      if (action === 'restart') return compact({ timeout: argInteger(args, 'timeout') });
+      if (action === 'switcher' || action === 'spotlight') return {};
+      throw new UsageError('`action` must be one of switcher, spotlight, reset, restart.');
+    },
+  },
+
+  {
+    name: 'iphone_clipboard',
+    upstream: 'read_clipboard',
+    approval: 'mutation',
+    surface: 'none',
+    timeoutMs: 90_000,
+    describe: {
+      en: 'Copy on the phone and return the exact text, for what OCR can misread: a code, a URL, a long value. `select_all: true` copies the whole focused field first. Needs Handoff on both devices; it overwrites both clipboards.',
+      zh: '在手机上复制并返回精确文字，适合 OCR 容易看错的内容：验证码、链接、长文本。`select_all: true` 先全选整个输入框。需要两端开启接力；会覆盖两边的剪贴板。',
+    },
+    params: {
+      select_all: pBoolean('Press Cmd+A before Cmd+C, to copy the whole focused field.'),
+      timeout: pInteger('Most seconds to wait for the copy to reach the Mac.'),
+    },
+    build: (args) =>
+      compact({
+        select_all: argBoolean(args, 'select_all'),
+        timeout: argInteger(args, 'timeout'),
+      }),
+  },
+
+  {
     name: 'iphone_run',
     upstream: 'run_steps',
     approval: 'sensitive',
     surface: 'after',
     timeoutMs: 240_000,
     describe: {
-      en: 'Run steps you have already seen work, in one call: ["tap: Settings", "tap: Wi-Fi", "press_key: return"]. Steps: tap: <text|@x,y>, type: <text>, press_key: <key>, wait_for: <text>, assert_visible: <text>, swipe: <up|down>, scroll_to: <text>, launch: <app>, home. Stops at the first failure.',
-      zh: '一次跑多个已验证的步骤：["tap: 设置", "tap: 无线局域网", "press_key: return"]。步骤：tap: <文字|@x,y>、type: <文字>、press_key: <键>、wait_for: <文字>、assert_visible: <文字>、swipe: <up|down>、scroll_to: <文字>、launch: <应用>、home。第一个失败就停。',
+      en: 'Run steps you have already seen work, in one call: ["tap: Settings", "tap: Wi-Fi", "press_key: return"]. Steps: tap: <text|@x,y>, tap: <text> [2] for the second match, type: <text>, press_key: <key>, wait_for: <text>, assert_visible: <text>, swipe: <up|down>, scroll_to: <text>, launch: <app>, home; `condition:` and `repeat:` envelopes run too. Stops at the first failure.',
+      zh: '一次跑多个已验证的步骤：["tap: 设置", "tap: 无线局域网", "press_key: return"]。步骤：tap: <文字|@x,y>、tap: <文字> [2] 点第二个、type: <文字>、press_key: <键>、wait_for: <文字>、assert_visible: <文字>、swipe: <up|down>、scroll_to: <文字>、launch: <应用>、home；`condition:` 与 `repeat:` 包裹也能跑。第一个失败就停。',
     },
     params: {
       steps: pStringArray('Steps in the order they run.', true),
@@ -477,12 +623,12 @@ const ADVANCED: readonly ToolSpec[] = [
   {
     name: 'iphone_gesture',
     upstream: 'long_press',
-    upstreams: ['long_press', 'double_tap', 'drag', 'pinch', 'rotate'],
+    upstreams: ['long_press', 'double_tap', 'drag', 'pinch', 'rotate', 'shake'],
     resolveUpstream: (args) => {
       const action = requireString(args, 'action');
-      if (!['long_press', 'double_tap', 'drag', 'pinch', 'rotate'].includes(action)) {
+      if (!['long_press', 'double_tap', 'drag', 'pinch', 'rotate', 'shake'].includes(action)) {
         throw new UsageError(
-          '`action` must be one of long_press, double_tap, drag, pinch, rotate.',
+          '`action` must be one of long_press, double_tap, drag, pinch, rotate, shake.',
         );
       }
       return action;
@@ -492,12 +638,12 @@ const ADVANCED: readonly ToolSpec[] = [
     timeoutMs: 120_000,
     advanced: true,
     describe: {
-      en: 'Long press, double tap, drag, pinch or rotate: choose `action` and give its coordinates. Two-finger gestures briefly bring the mirror window forward.',
-      zh: '长按、双击、拖拽、捏合、旋转：选 `action` 并给对应坐标。双指手势会把镜像窗口短暂提到前台。',
+      en: 'Long press, double tap, drag, pinch, rotate, or shake: choose `action` and give the coordinates it needs (`shake` needs none). Two-finger gestures briefly bring the mirror window forward.',
+      zh: '长按、双击、拖拽、捏合、旋转或摇一摇：选 `action` 并给对应坐标（`shake` 不需要坐标）。双指手势会把镜像窗口短暂提到前台。',
     },
     params: {
       action: pEnum(
-        ['long_press', 'double_tap', 'drag', 'pinch', 'rotate'],
+        ['long_press', 'double_tap', 'drag', 'pinch', 'rotate', 'shake'],
         'Which gesture to perform.',
         true,
       ),
@@ -513,6 +659,7 @@ const ADVANCED: readonly ToolSpec[] = [
     },
     build: (args) => {
       const action = requireString(args, 'action');
+      if (action === 'shake') return {};
       if (action === 'drag') {
         return compact({ ...corners(args), duration_ms: argInteger(args, 'duration_ms') });
       }
@@ -600,6 +747,153 @@ const ADVANCED: readonly ToolSpec[] = [
       ),
     },
     build: (args) => ({ mode: requireString(args, 'mode') }),
+  },
+
+  {
+    name: 'iphone_touch',
+    upstream: 'touch',
+    approval: 'mutation',
+    surface: 'none',
+    timeoutMs: 60_000,
+    advanced: true,
+    describe: {
+      en: 'Hold one finger across calls, for a virtual joystick or a long drag: `begin` at a point, `move` to another, then `end`. A held touch is released after 30 s idle; `cancel` always releases it.',
+      zh: '跨调用按住一根手指，适合虚拟摇杆或长距离拖拽：`begin` 落在某点，`move` 移到另一点，最后 `end`。按住闲置 30 秒会自动松手；`cancel` 一定松手。',
+    },
+    params: {
+      action: pEnum(
+        ['begin', 'move', 'end', 'cancel'],
+        'Which part of the touch this call performs.',
+        true,
+      ),
+      x: pNumber('Point X for begin and move.'),
+      y: pNumber('Point Y for begin and move.'),
+      duration_ms: pInteger('For move: how long the finger takes to travel there (default 100).'),
+    },
+    build: (args) => {
+      const action = requireString(args, 'action');
+      if (action === 'begin' || action === 'move') {
+        return compact({ action, ...point(args), duration_ms: argInteger(args, 'duration_ms') });
+      }
+      if (action === 'end' || action === 'cancel') return { action };
+      throw new UsageError('`action` must be one of begin, move, end, cancel.');
+    },
+  },
+
+  {
+    name: 'iphone_hold',
+    upstream: 'hold_keys',
+    approval: 'mutation',
+    surface: 'none',
+    timeoutMs: 90_000,
+    advanced: true,
+    describe: {
+      en: 'Hold keyboard keys down for a while, optionally dragging the mouse at the same time: the input a game that switched to keyboard and mouse controls needs. The mirror window has to be frontmost.',
+      zh: '按住若干键盘键一段时间，可同时拖拽鼠标：给切换到键鼠控制的游戏用。需要镜像窗口在最前面。',
+    },
+    params: {
+      keys: pStringArray(
+        'Keys to hold, for example ["w"] or ["shift", "w"].',
+        true,
+        'One key name, for example "w" or "shift".',
+      ),
+      duration_ms: pInteger('How long to hold, in ms (default 1000).'),
+      drag: pObject(
+        'Optional mouse drag held during the same time: {from_x, from_y, to_x, to_y, button?: "left"|"right"}.',
+      ),
+    },
+    build: (args) => {
+      const keys = argStringArray(args, 'keys');
+      if (keys === undefined || keys.length === 0) {
+        throw new UsageError('`keys` must be a non-empty array of key names.');
+      }
+      return compact({
+        keys,
+        duration_ms: argInteger(args, 'duration_ms'),
+        drag: dragArgs(args),
+      });
+    },
+  },
+
+  {
+    name: 'iphone_record',
+    upstream: 'start_recording',
+    upstreams: ['start_recording', 'stop_recording'],
+    resolveUpstream: (args) =>
+      requireString(args, 'action') === 'stop' ? 'stop_recording' : 'start_recording',
+    approval: 'sensitive',
+    surface: 'none',
+    timeoutMs: 120_000,
+    advanced: true,
+    describe: {
+      en: 'Record the mirrored screen to a .mov file on the Mac: `start` (optionally with `output_path`), later `stop` to get the path. A recording that ended by itself still returns its file.',
+      zh: '把镜像画面录成 Mac 上的 .mov：`start`（可给 `output_path`），之后 `stop` 拿文件路径。自己结束的录制也会返回文件。',
+    },
+    params: {
+      action: pEnum(['start', 'stop'], 'Which end of the recording this call is.', true),
+      output_path: pText('With `start`: absolute path of the .mov to write.'),
+    },
+    build: (args) => {
+      const action = requireString(args, 'action');
+      if (action === 'start') return compact({ output_path: argString(args, 'output_path') });
+      if (action === 'stop') return {};
+      throw new UsageError('`action` must be start or stop.');
+    },
+  },
+
+  {
+    name: 'iphone_measure',
+    upstream: 'measure',
+    approval: 'mutation',
+    surface: 'none',
+    timeoutMs: 120_000,
+    advanced: true,
+    describe: {
+      en: 'Time a screen transition: run `action` (for example "tap:Settings") and wait for `until`, then report how long it took. Fails when it takes longer than `max_seconds`.',
+      zh: '测量一次屏幕过渡：执行 `action`（例如 "tap:Settings"）并等 `until` 出现，然后报告耗时；超过 `max_seconds` 就失败。',
+    },
+    params: {
+      action: pTextRequired(
+        'Action in `type:value` form: `tap:Label`, `launch:App`, `press_key:return`.',
+      ),
+      until: pTextRequired('Text that must appear after the action.'),
+      max_seconds: pNumber('Fail when the transition takes longer than this.'),
+      name: pText('Name for the report (default "measure").'),
+    },
+    build: (args) =>
+      compact({
+        action: requireString(args, 'action'),
+        until: requireString(args, 'until'),
+        max_seconds: argNumber(args, 'max_seconds'),
+        name: argString(args, 'name'),
+      }),
+  },
+
+  {
+    name: 'iphone_target',
+    upstream: 'list_targets',
+    upstreams: ['list_targets', 'switch_target'],
+    resolveUpstream: (args) =>
+      requireString(args, 'action') === 'switch' ? 'switch_target' : 'list_targets',
+    approval: 'mutation',
+    resolveApproval: (args) => (argString(args, 'action') === 'switch' ? 'sensitive' : 'read'),
+    surface: 'none',
+    timeoutMs: 60_000,
+    advanced: true,
+    describe: {
+      en: 'List the automation targets the engine knows, or switch which one every tool drives. While a macOS window is the target, the curated iphone_* tools pause: switch back to "iphone" to drive the phone again.',
+      zh: '列出引擎已知的自动化目标，或切换所有工具驱动的目标。目标为某个 macOS 窗口时，精选的 iphone_* 工具会暂停；切回 "iphone" 才能继续操作手机。',
+    },
+    params: {
+      action: pEnum(['list', 'switch'], 'List targets, or switch to one.', true),
+      target: pText('With `switch`: the target name to activate, for example "iphone".'),
+    },
+    build: (args) => {
+      const action = requireString(args, 'action');
+      if (action === 'list') return {};
+      if (action === 'switch') return { target: requireString(args, 'target') };
+      throw new UsageError('`action` must be list or switch.');
+    },
   },
 ];
 
