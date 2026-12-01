@@ -1,17 +1,55 @@
+<p align="center"><img src="https://raw.githubusercontent.com/Cyberbolt/dsh-iphone-mirroring/main/icon.svg" width="96" height="96" alt="dsh-iphone-mirroring icon: a phone outline"></p>
+
 # dsh-iphone-mirroring
 
-**Let DeepSeek Harness use your iPhone.** A DSH plugin that drives the real phone mirrored on your Mac
-through macOS iPhone Mirroring: it reads the screen, taps the text you name, types, swipes and launches
-apps — and every action answers with what changed on screen, so one call is enough to know whether it
-worked.
+**English** · [简体中文](README.zh.md)
 
-![The plugin card beside the mirrored phone: the engine in use, the health checks, and the screen-change chips an action returns](docs/preview.svg)
+[![DSH 0.2.2-rc.5+](https://img.shields.io/badge/DSH-0.2.2--rc.5%2B-blue)](#install)
+[![Apple Silicon](https://img.shields.io/badge/platform-Apple%20Silicon-lightgrey)](#install)
+[![license MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
+[![engine mirroir-mcp 0.53.0](https://img.shields.io/badge/engine-mirroir--mcp%200.53.0-orange)](THIRD_PARTY_NOTICES.md)
 
-English | [中文](README.zh.md)
+**Let DeepSeek Harness drive your iPhone.**
 
-[![DSH 0.2.2-rc.5+](https://img.shields.io/badge/DSH-0.2.2--rc.5%2B-blue)](https://github.com/Cyberbolt/dsh-iphone-mirroring)
-[![Apple Silicon](https://img.shields.io/badge/platform-Apple%20Silicon-lightgrey)](https://github.com/Cyberbolt/dsh-iphone-mirroring)
-[![MIT + Apache-2.0](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](THIRD_PARTY_NOTICES.md)
+![](https://raw.githubusercontent.com/Cyberbolt/dsh-iphone-mirroring/main/docs/preview.svg)
+
+**Quick start:** **Plugins → Add plugin** → `dsh-iphone-mirroring` → run the health checks on the
+plugin card (they walk you through the two macOS permissions) → tell DSH to work the iPhone.
+
+## Install
+
+Requires an Apple Silicon Mac, macOS 15+, an iPhone Mirroring session that is already connected, and
+DSH 0.2.2-rc.5 or newer.
+
+1. Open **Plugins → Add plugin** and install `dsh-iphone-mirroring`.
+2. Open the plugin card and run the health checks. When macOS asks, grant **Screen Recording** and
+   **Accessibility** to DeepSeek Harness.
+3. Tell DSH to work the iPhone.
+
+![The plugin card (Chinese-locale DSH): the engine in use and its protocol, the bundled copy with its digest, and the health checks](https://raw.githubusercontent.com/Cyberbolt/dsh-iphone-mirroring/main/docs/plugin-card.png)
+
+From the command line:
+
+```sh
+dsh plugin add dsh-iphone-mirroring --profile <profile>
+```
+
+<details>
+<summary>Install from a checkout or a tarball</summary>
+
+```sh
+pnpm install --ignore-scripts
+pnpm pack
+dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile>
+```
+
+`pnpm pack` runs `prepack`, which builds `dist/` and puts the pinned engine into `vendor/`. A tarball
+URL works the same way.
+
+</details>
+
+Uninstall: remove it on the Plugins page and the tools, the skill and the panel route go with it; the
+engine child process exits too.
 
 ## What you can ask for
 
@@ -20,52 +58,6 @@ English | [中文](README.zh.md)
 - "Book the 07:00 train tomorrow, second class, window seat."
 - "Find yesterday's beach photo and send it to Sam."
 - "Turn on Do Not Disturb until 6, then tell me what I missed."
-
-## What it gives the model
-
-- **Eyes on a real screen.** `iphone_screen` returns the visible text with tap points in one call;
-  `iphone_screenshot` returns an image to look at when only layout and icons will do.
-- **Hands that hit the label.** `iphone_tap` finds text through OCR and taps it, and a miss reports the
-  text that is actually there instead of a guessed coordinate. `index` picks between duplicate labels.
-  Typing, keys, swipes, scrolling to a label, launching an app or a URL are one tool each.
-- **An answer, not just an action.** With `surface: delta` (default) an action reads the screen before
-  and after itself and appends what appeared and what disappeared. A read that failed, a screen
-  mid-transition and a paused mirroring session each say so and none of them renders a difference, so
-  "nothing happened" can be trusted instead of looking like a wiped screen.
-- **A gate before anything irreversible.** `approvals` decides which calls ask for your permission
-  through the DSH session policy: `sensitive` (default) covers flow replay, raw calls, force-quits,
-  gestures and recording, and read-only calls never ask. Both outcomes are audited.
-- **A manual for the phone.** An `iphone-mirroring` skill teaches the model the working loop — look
-  first, act once, read the surface — and that the screen's own language is what it should match and
-  type.
-- **A page for when it isn't working.** The plugin card shows the engine in use, names every missing
-  macOS permission with its fix, restarts the engine, and warns when another client is driving the same
-  phone.
-- **A small surface.** 15 tools, or 24 with `advancedTools`; the whole set costs about 2.9k tokens of
-  schema (2.4k with Chinese descriptions); `language: en | zh` decides which version the model reads.
-- **One install.** The native engine is bundled, version-pinned and checksum-verified; your own build
-  still overrides it with `bin`.
-
-## Requirements
-
-- An Apple Silicon Mac on macOS 15+ with iPhone Mirroring connected (System Settings → Desktop & Dock →
-  iPhone Mirroring). Intel Macs are not supported.
-- Screen Recording and Accessibility granted to DeepSeek Harness — the app that spawns the engine. The
-  health checks in the plugin page name every missing permission and its fix.
-- DSH 0.2.2-rc.5 or a compatible release.
-
-## Install
-
-1. `dsh plugin install dsh-iphone-mirroring`, or **Plugins → Add plugin** with the package name.
-2. Open the plugin page and run the health checks: they walk through the macOS permissions the first
-   time and show which engine is in use.
-3. Ask the session for something on the phone.
-
-The row inserts with default configuration; override any key under the same `id` in your profile's
-`cordis.patch.yml` (see [Configuration](#configuration)).
-
-Already running the `mirroir` MCP server? Turn it off first: two clients on one phone fight over it, and
-you would pay for both tool surfaces in every request.
 
 ## A session, start to finish
 
@@ -89,7 +81,7 @@ iphone_screenshot()
 ```
 
 The `Visible` line is trimmed here; the reply carries it whole. That is the shape: act once, read what
-changed, decide — no separate read after every tap.
+changed, decide — no separate screen read after every tap.
 
 ## Tools
 
@@ -110,84 +102,143 @@ changed, decide — no separate read after every tap.
 | `iphone_run`                  | replay a multi-step flow in one call                                                              |
 | `iphone_raw`                  | escape hatch: any engine tool by name, validated against the installed engine                     |
 
-`advancedTools: true` adds nine more: `iphone_gesture` (long press, double tap, drag, pinch, rotate,
-shake), `iphone_touch` (a finger held across calls), `iphone_hold` (keys, and mouse drag, held),
-`iphone_record`, `iphone_measure`, `iphone_target`, `iphone_notes`, `iphone_listen` and
-`iphone_network`.
+<details>
+<summary>The nine advanced tools</summary>
 
-## Configuration
+`iphone_gesture` (long press, double tap, drag, pinch, rotate, shake), `iphone_touch` (a finger held
+across calls), `iphone_hold` (keys and mouse drags, held), `iphone_record`, `iphone_measure`,
+`iphone_target`, `iphone_notes`, `iphone_listen`, `iphone_network`.
 
-| Key              | Default     | Meaning                                                               |
-| ---------------- | ----------- | --------------------------------------------------------------------- |
-| `bin`            | —           | your own engine (path or command name); overrides the bundled copy    |
-| `language`       | `en`        | tool description language: `en` / `zh` (chosen once, at registration) |
-| `surface`        | `delta`     | screen read-back: `delta` / `after` / `none`                          |
-| `screenChars`    | `800`       | cap for the visible-text line                                         |
-| `deltaMax`       | `8`         | cap for added/removed entries                                         |
-| `approvals`      | `sensitive` | `sensitive` / `all` / `none`                                          |
-| `advancedTools`  | `false`     | add the nine advanced tools                                           |
-| `timeoutMs`      | `120000`    | one engine call                                                       |
-| `startTimeoutMs` | `20000`     | handshake                                                             |
-| `maxRestarts`    | `3`         | restarts per minute before the engine stops trying                    |
+</details>
 
-Unknown keys warn; invalid values fail activation with the supported list. Engine lookup order:
+The plugin also ships an `iphone-mirroring` skill: it teaches the model the working loop — look first,
+act once, read the surface, match the language the screen shows — and that this phone is real.
+
+## Configure
+
+The row inserts with default configuration. Override any key under the same `id` in your profile's
+`cordis.patch.yml`:
+
+| Key              | Default     | Meaning                                                                        |
+| ---------------- | ----------- | ------------------------------------------------------------------------------ |
+| `bin`            | —           | your own engine (path or command name), takes precedence over the bundled copy |
+| `language`       | `en`        | tool description language: `en` / `zh` (chosen once, at registration)          |
+| `surface`        | `delta`     | screen read-back: `delta` / `after` / `none`                                   |
+| `screenChars`    | `800`       | cap for the visible-text line                                                  |
+| `deltaMax`       | `8`         | cap for added/removed entries                                                  |
+| `approvals`      | `sensitive` | `sensitive` / `all` / `none`                                                   |
+| `advancedTools`  | `false`     | add the nine advanced tools                                                    |
+| `timeoutMs`      | `120000`    | one engine call                                                                |
+| `startTimeoutMs` | `20000`     | handshake                                                                      |
+| `maxRestarts`    | `3`         | restarts per minute before the engine stops trying                             |
+
+Unknown keys only warn; an invalid value fails activation with the supported list. Engine lookup order:
 `bin` → `MIRROIR_BIN` → `DSH_MIRROIR_BIN` → the bundled copy → `~/.local/bin/mirroir-mcp` → `PATH`.
+
+## How it works
+
+- The bundled engine is `mirroir-mcp` (Swift, Apache-2.0): ScreenCaptureKit for the frame, Vision for
+  OCR, the accessibility tree and CGEvent for input. It ships unmodified in `vendor/`, pinned by
+  version and digest in `engine.pin.json`, so one install is enough; an explicit `bin` still wins, and
+  a broken path fails loudly instead of silently falling back.
+- One lazy child process behind a serialized queue (the phone has one focus), cancellation that poisons
+  the child rather than replaying a half-sent action, and restarts with backoff.
+- Zero runtime dependencies. The read-back algorithm, the approval gate and the panel's trust boundary
+  are in [docs/architecture.md](docs/architecture.md).
 
 ## Safety
 
-- The phone is real: messages send, orders place, files delete. The skill and the tool descriptions tell
-  the model to look before acting and to ask before anything irreversible, and `approvals` can gate the
-  risky calls on top of that.
-- Never type a password, PIN or one-time code; the tools will not stop you, the instructions do.
+- The phone is real: messages send, orders place, files delete. The skill tells the model to look
+  before acting and to ask before anything irreversible, and `approvals` can gate the risky calls on
+  top of that.
+- Never type a password, PIN or one-time code. No tool stops you; the instructions do.
 - The plugin adds no network surface beyond the local DSH web server: the panel route accepts loopback
   requests only and never renders HTML.
-- Unloading the plugin stops the engine child process and removes the tools, the skill and the route.
 
-## Under the hood
+## Troubleshooting
 
-- The engine is `mirroir-mcp` (Swift, Apache-2.0): ScreenCaptureKit, Vision OCR, accessibility and
-  CGEvent. It ships unmodified in `vendor/`, pinned by version and digest in `engine.pin.json`, so one
-  install is enough; an explicit `bin` or environment variable still wins, and a broken path fails
-  loudly instead of silently falling back. The engine updates with the plugin, not on its own.
-- One lazy child process, a serialized queue (the phone has one focus), cancellation that poisons the
-  child rather than replaying a half-sent action, and restarts with backoff.
-- Zero runtime dependencies: the host contracts are local, so a linked checkout needs no `node_modules`.
-- Design notes, the read-back algorithm and the engine lifecycle: [docs/architecture.md](docs/architecture.md).
+Start on the plugin card. It names the engine in use (bundled or yours), runs the health checks with the
+fix for each failure, restarts the engine, and warns when another client is driving the phone.
 
-## Limitations
+<details>
+<summary>The card reports a missing macOS permission</summary>
 
-- Apple Silicon macOS only: iPhone Mirroring has no other host and the engine is an arm64 build.
-- The upstream exploration pipeline (`list_skills`, `generate_skill`, `classify_screen`, compiled
-  replay) is deliberately not surfaced — the DSH skill replaces it. `iphone_raw` can still call it.
+Both permissions belong to **DeepSeek Harness**, not to the engine binary: macOS attributes them to the
+app that spawns the engine. Grant them in System Settings → Privacy & Security, restart DeepSeek
+Harness, then run the health checks again. A permission granted to an earlier copy of the app does not
+follow the new one.
+
+</details>
+
+<details>
+<summary>The screen is stuck, or the reply says mirroring is paused</summary>
+
+iPhone Mirroring pauses while the phone is in use, while the Mac is locked, or after the session ended.
+The health check reports `paused` with the banner's own wording and the fix it found. Put the phone
+down (or lock it) so the session can resume, then retry. `iphone_status` with `deep: true` runs the
+engine's health check from the session instead.
+
+</details>
+
+<details>
+<summary>"bundled engine: missing"</summary>
+
+A source checkout that never ran `pnpm vendor:engine`. Run it, or point `bin` at your own
+`mirroir-mcp`. The binary is deliberately not committed.
+
+</details>
+
+<details>
+<summary>A tap missed, or landed on the wrong row</summary>
+
+`iphone_tap` matches OCR text, and a miss reports the text that is actually on the screen — usually the
+answer (a translated label, an icon-only row, a row that scrolled away). Take coordinates from
+`iphone_screen` for a target with no readable text, or pass `image_size` when you read a point off a
+screenshot.
+
+</details>
+
+<details>
+<summary>Another client is driving the phone</summary>
+
+The `mirroir` MCP row and this plugin both spawn an engine, and two clients on one phone fight over
+focus. The panel warns when it sees one. Turn the MCP row off in `cordis.patch.yml`.
+
+</details>
+
+## Limits
+
+- Apple Silicon macOS only: iPhone Mirroring has no other host, and the engine is an arm64 build.
 - OCR accuracy, settle heuristics and keyboard-layout handling belong to the engine; this plugin cannot
   change them.
+- The upstream exploration pipeline (`list_skills`, `generate_skill`, `classify_screen`, compiled
+  replay) is deliberately not surfaced — the DSH skill replaces it. `iphone_raw` can still call it.
 - macOS window targets are reachable only through `iphone_target` and `iphone_raw`; the curated tools
   refuse with `target-mismatch` while another target is active.
 - `iphone_clipboard` needs Handoff on both devices and overwrites the clipboard on both sides.
 - iPhone Mirroring pauses while the phone is in use or the Mac is locked; the reply says so and the
   model is told to wait for you instead of retrying.
 
+## Documentation
+
+- [Architecture and reading guide](docs/architecture.md) · [中文](docs/zh/architecture.md)
+- [Contributing](docs/contributing.md) · [中文](docs/zh/contributing.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Issues and feedback](https://github.com/Cyberbolt/dsh-iphone-mirroring/issues)
+
 ## Development
 
 ```sh
 pnpm install
-pnpm vendor:engine                          # fetch + verify the pinned engine into vendor/
-pnpm typecheck && pnpm lint && pnpm test    # or: pnpm check
-pnpm build                                  # emits dist/ (what the plugin row loads)
-pnpm check:engine                           # verify vendor/ against engine.pin.json, offline
-pnpm e2e                                    # read-only live check against the real engine
+pnpm vendor:engine   # fetch and verify the pinned engine into vendor/
+pnpm check           # build, typecheck, lint, unit tests, package shape
+pnpm e2e             # read-only live check against the real engine
 ```
 
-The binary is not committed: `vendor:engine` downloads the pinned release, checks it against
-`engine.pin.json` and the release's `SHA256SUMS`, and writes the manifest the panel reads. A checkout
-that never ran it shows "bundled engine: missing" and falls back to an installed engine.
+Setup, the engine pin and the publish workflow: [docs/contributing.md](docs/contributing.md).
 
-`docs/upstream-tools.json` is the compatibility baseline and `pnpm check:upstream` re-probes the
-installed engine; between them, upstream drift is caught by a test or a weekly workflow instead of by a
-broken tap.
-
-## Licence
+## License
 
 MIT for the plugin. The engine is an unmodified redistributed copy of `mirroir-mcp` 0.53.0, which is
-Apache-2.0: its licence text ships in `vendor/LICENSE.mirroir-mcp` and the details are in
+Apache-2.0: its licence text ships in `vendor/LICENSE.mirroir-mcp`, and the details are in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
