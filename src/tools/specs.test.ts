@@ -123,7 +123,7 @@ describe('tool surface', () => {
           }).length,
         0,
       );
-    // Upstream 0.53: 45 tools, ~49k chars (≈12k tokens). These budgets leave
+    // Upstream 0.53: 45 tools, 46,018 chars (≈11.5k tokens). These budgets leave
     // headroom without giving the saving back: 10,674 / 8,814 / 5,623 measured.
     expect(payload(selectSpecs(false), 'en')).toBeLessThanOrEqual(10_800);
     expect(payload(selectSpecs(false), 'zh')).toBeLessThanOrEqual(9_000);

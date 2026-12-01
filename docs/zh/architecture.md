@@ -51,7 +51,9 @@ MCP 在这里没有值得另造的非 MCP 传输：插件直接用二进制本�
 5. 调用上游工具；
 6. 再读一次屏，追加 `<surface>`；
 7. 记录这次成功调用留下的活动目标；
-8. 第一个 image block 经 `ctx.attachments` 落盘，返回 `{ text, image? }`。
+8. 第一个 image block 经 `ctx.attachments` 落盘，返回 `{ text, image? }`；其中 `image` 是服务返回的
+   持久引用对象 `ImageAttachmentRef`（`attachmentId`、`mediaType`、`bytes`、`width`、`height`）。
+   宿主会先用声明的 output schema 校验这个值，再把同一个对象放进 `image` 内容块。
 
 ### 目录预检
 

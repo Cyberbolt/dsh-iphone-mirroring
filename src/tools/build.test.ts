@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { catalog, without } from '../../test/helpers/catalog.js';
 import type { EngineSnapshot } from '../engine/engine.js';
-import type { ToolDefinition } from '../dsh/contracts.js';
+import type {
+  ImageAttachmentRef,
+  JsonSchemaNode,
+  JsonValue,
+  ToolDefinition,
+} from '../dsh/contracts.js';
 import type { Engine } from '../engine/engine.js';
 import type { McpCallResult, McpTool } from '../engine/client.js';
 import { EngineError } from '../engine/errors.js';
@@ -71,6 +76,41 @@ function deps(engine: Engine, overrides: Partial<ToolDeps> = {}): ToolDeps {
     logger,
     ...overrides,
   };
+}
+
+/**
+ * The subset of the host's output-schema validation this suite relies on:
+ * type, `required`, `enum`, `additionalProperties`. Returns one message per
+ * violation, so an empty array means the canonical value is accepted.
+ */
+function schemaErrors(schema: JsonSchemaNode, value: JsonValue, path = 'value'): string[] {
+  const errors: string[] = [];
+  if (schema.type !== undefined) {
+    const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
+    const expected = schema.type === 'integer' ? 'number' : schema.type;
+    if (actual !== expected) errors.push(`${path} must be a ${schema.type}`);
+    if (schema.type === 'integer' && !Number.isInteger(value as number)) {
+      errors.push(`${path} must be an integer`);
+    }
+  }
+  if (schema.enum !== undefined && !schema.enum.includes(value as never)) {
+    errors.push(`${path} must be one of ${schema.enum.join(', ')}`);
+  }
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const record = value as Record<string, JsonValue>;
+    for (const key of schema.required ?? []) {
+      if (!(key in record)) errors.push(`${path}.${key} is required`);
+    }
+    for (const [key, child] of Object.entries(record)) {
+      const childSchema = schema.properties?.[key];
+      if (childSchema === undefined) {
+        if (schema.additionalProperties === false) errors.push(`${path}.${key} is not allowed`);
+        continue;
+      }
+      errors.push(...schemaErrors(childSchema, child, `${path}.${key}`));
+    }
+  }
+  return errors;
 }
 
 function toolOf(definitions: readonly ToolDefinition[], name: string): ToolDefinition {
@@ -181,6 +221,15 @@ describe('images', () => {
     isError: false,
   };
 
+  /** What the host's attachment service actually returns: a durable reference. */
+  const REF: ImageAttachmentRef = {
+    attachmentId: 'att_01',
+    mediaType: 'image/png',
+    bytes: 75956,
+    width: 348,
+    height: 766,
+  };
+
   it('attaches a screenshot and renders an image block', async () => {
     const { engine } = stubEngine(() => imageResult);
     let saved: { bytes: number; mediaType: string } | undefined;
@@ -188,19 +237,33 @@ describe('images', () => {
       deps(engine, {
         saveImage: async (bytes, mediaType) => {
           saved = { bytes: bytes.byteLength, mediaType };
-          return 'attachment-1';
+          return REF;
         },
       }),
     );
     const definition = toolOf(definitions, 'iphone_screenshot');
     const value = await definition.execute({ scale: 0.2 }, { signal: SIGNAL });
-    expect(value).toEqual({ text: 'The screenshot is 348x766 pt.', image: 'attachment-1' });
+    expect(value).toEqual({ text: 'The screenshot is 348x766 pt.', image: REF });
     expect(saved).toEqual({ bytes: 3, mediaType: 'image/png' });
     const blocks = definition.output.render({}, value as never);
     expect(blocks).toEqual([
       { type: 'text', text: 'The screenshot is 348x766 pt.' },
-      { type: 'image', attachment: 'attachment-1' },
+      { type: 'image', attachment: REF },
     ]);
+  });
+
+  it('declares an output schema that accepts the attachment reference', async () => {
+    // The host validates the canonical value against this schema before it
+    // renders, so a string-typed `image` failed every screenshot with
+    // `"value.image" must be a string`.
+    const { engine } = stubEngine(() => imageResult);
+    const definition = toolOf(
+      buildToolDefinitions(deps(engine, { saveImage: async () => REF })),
+      'iphone_screenshot',
+    );
+    const value = (await definition.execute({}, { signal: SIGNAL })) as JsonValue;
+    expect(schemaErrors(definition.output.schema, value)).toEqual([]);
+    expect(schemaErrors(definition.output.schema, { text: 'x', image: 'att_01' })).not.toEqual([]);
   });
 
   it('says so when the image cannot be attached', async () => {
@@ -208,7 +271,7 @@ describe('images', () => {
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screenshot');
     const value = (await definition.execute({}, { signal: SIGNAL })) as {
       text: string;
-      image?: string;
+      image?: JsonValue;
     };
     expect(value.image).toBeUndefined();
     expect(value.text).toContain('could not be attached');
@@ -226,7 +289,7 @@ describe('images', () => {
       ),
       'iphone_screenshot',
     );
-    const value = (await definition.execute({}, { signal: SIGNAL })) as { image?: string };
+    const value = (await definition.execute({}, { signal: SIGNAL })) as { image?: JsonValue };
     expect(value.image).toBeUndefined();
   });
 });

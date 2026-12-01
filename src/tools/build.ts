@@ -10,6 +10,7 @@
 
 import type {
   ContentBlock,
+  ImageAttachmentRef,
   JsonSchemaNode,
   JsonValue,
   ToolDefinition,
@@ -30,13 +31,41 @@ const SCREEN_TOOL = 'describe_screen';
 const SCREEN_ARGS = { omit_screenshot: true, text_only: true, settle_ms: 0 } as const;
 const SCREEN_TIMEOUT_MS = 60_000;
 
+/**
+ * The canonical value of an admitted image, mirroring the host's own
+ * `IMAGE_VALUE_SCHEMA`: the attachment reference is an object, and the host
+ * rejects a value whose declared schema does not accept what `execute` returns.
+ */
+const IMAGE_VALUE_SCHEMA: JsonSchemaNode = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    attachmentId: { type: 'string' },
+    mediaType: { type: 'string', enum: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] },
+    bytes: { type: 'integer' },
+    width: { type: 'integer' },
+    height: { type: 'integer' },
+    name: { type: 'string' },
+    originalDimensions: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        width: { type: 'integer' },
+        height: { type: 'integer' },
+      },
+      required: ['width', 'height'],
+    },
+  },
+  required: ['attachmentId', 'mediaType', 'bytes', 'width', 'height'],
+};
+
 /** Canonical output: the text always, the attachment reference when present. */
 const OUTPUT_SCHEMA: JsonSchemaNode = {
   type: 'object',
   additionalProperties: false,
   properties: {
     text: { type: 'string' },
-    image: { type: 'string' },
+    image: IMAGE_VALUE_SCHEMA,
   },
   required: ['text'],
 };
@@ -54,12 +83,15 @@ export interface ToolDeps {
   readonly advancedTools: boolean;
   readonly logger: Logger;
   /** Admit one decoded image and return its durable attachment reference. */
-  readonly saveImage?: (bytes: Uint8Array, mediaType: string) => Promise<string | undefined>;
+  readonly saveImage?: (
+    bytes: Uint8Array,
+    mediaType: string,
+  ) => Promise<ImageAttachmentRef | undefined>;
 }
 
 export interface ToolOutcome {
   readonly text: string;
-  readonly image?: string;
+  readonly image?: ImageAttachmentRef;
 }
 
 /** Build every tool definition for one configuration. */
@@ -71,10 +103,17 @@ function renderBlock(value: JsonValue): ContentBlock[] {
   const record =
     typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
   const text = typeof record['text'] === 'string' ? record['text'] : '';
-  const image = typeof record['image'] === 'string' ? record['image'] : undefined;
+  const attachment = asImageRef(record['image']);
   const blocks: ContentBlock[] = [{ type: 'text', text }];
-  if (image !== undefined) blocks.push({ type: 'image', attachment: image });
+  if (attachment !== undefined) blocks.push({ type: 'image', attachment });
   return blocks;
+}
+
+/** Whether a canonical value carries a usable attachment reference. */
+function asImageRef(value: unknown): ImageAttachmentRef | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const ref = value as Partial<ImageAttachmentRef>;
+  return typeof ref.attachmentId === 'string' ? (ref as ImageAttachmentRef) : undefined;
 }
 
 function makeDefinition(spec: ToolSpec, deps: ToolDeps): ToolDefinition {
@@ -93,7 +132,7 @@ function makeDefinition(spec: ToolSpec, deps: ToolDeps): ToolDefinition {
       const outcome = await runSpec(spec, args, deps, exec);
       return outcome.image === undefined
         ? { text: outcome.text }
-        : { text: outcome.text, image: outcome.image };
+        : { text: outcome.text, image: outcome.image as unknown as JsonValue };
     },
   };
 }
@@ -138,7 +177,7 @@ async function runSpec(
     : '';
 
   const image = payload.images[0];
-  let imageRef: string | undefined;
+  let imageRef: ImageAttachmentRef | undefined;
   let imageNote: string | undefined;
   if (image !== undefined) {
     imageRef = await admitImage(deps, image);
@@ -182,7 +221,7 @@ async function readScreen(deps: ToolDeps, exec: ToolRunContext): Promise<string[
 async function admitImage(
   deps: ToolDeps,
   image: { mediaType: string; data: Uint8Array },
-): Promise<string | undefined> {
+): Promise<ImageAttachmentRef | undefined> {
   if (deps.saveImage === undefined) return undefined;
   try {
     return await deps.saveImage(image.data, image.mediaType);

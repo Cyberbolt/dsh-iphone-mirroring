@@ -56,7 +56,10 @@ One execution pattern serves all of them (`src/tools/build.ts`):
 5. call the upstream tool;
 6. read the screen again and append the `<surface>` block;
 7. record the target a successful call leaves behind;
-8. attach the first image block through `ctx.attachments` and return `{ text, image? }`.
+8. attach the first image block through `ctx.attachments` and return `{ text, image? }`, where
+   `image` is the durable `ImageAttachmentRef` object the service returned (`attachmentId`,
+   `mediaType`, `bytes`, `width`, `height`) — the host validates the value against the declared
+   output schema and then puts that same object into the `image` content block.
 
 ### Catalogue preflight
 

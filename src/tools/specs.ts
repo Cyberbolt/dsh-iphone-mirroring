@@ -2,8 +2,8 @@
  * The model-facing tool surface.
  *
  * Every tool is authored here rather than forwarded from the engine: the whole
- * point of the plugin is a small, stable, DSH-native vocabulary over a 43-tool
- * upstream server (~12k tokens of schemas). Parameter schemas are written in
+ * point of the plugin is a small, stable, DSH-native vocabulary over a 45-tool
+ * upstream server (~11.5k tokens of schemas). Parameter schemas are written in
  * the enforced JSON Schema subset, and `iphone_raw` keeps every upstream tool
  * reachable when this surface does not cover something.
  */

@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import type {
   AttachmentsService,
   DshContext,
+  ImageAttachmentRef,
   SaveImageAttachment,
   SkillsService,
   WebServerService,
@@ -98,17 +99,25 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
     `${PLUGIN_NAME}: engine`,
   );
 
-  const saveImage = async (bytes: Uint8Array, mediaType: string): Promise<string | undefined> => {
+  const saveImage = async (
+    bytes: Uint8Array,
+    mediaType: string,
+  ): Promise<ImageAttachmentRef | undefined> => {
     const service = ctx.get('attachments');
     if (!isAttachments(service) || !IMAGE_TYPES.has(mediaType)) return undefined;
     const refs = await service.saveImages([
       {
         data: bytes,
         mediaType: mediaType as SaveImageAttachment['mediaType'],
-        name: `iphone-${Date.now()}.png`,
+        name: `iphone-${Date.now()}.${mediaType === 'image/jpeg' ? 'jpg' : mediaType.slice(6)}`,
       },
     ]);
-    return refs[0];
+    // The host returns durable references as objects. Anything else (an older
+    // host, an unexpected provider) is reported as "not attached" rather than
+    // handed to a schema that would reject it.
+    const ref = refs[0] as Partial<ImageAttachmentRef> | undefined;
+    if (ref === undefined || typeof ref.attachmentId !== 'string') return undefined;
+    return ref as ImageAttachmentRef;
   };
 
   if (supported) {

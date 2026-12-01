@@ -48,7 +48,7 @@ export interface TextBlock {
 /** Image content block; `attachment` is a durable attachment reference. */
 export interface ImageBlock {
   readonly type: 'image';
-  readonly attachment: string;
+  readonly attachment: ImageAttachmentRef;
 }
 
 export type ContentBlock = TextBlock | ImageBlock;
@@ -100,15 +100,38 @@ export type PreToolDecision =
       readonly displayReason?: { readonly en: string; readonly [locale: string]: string };
     };
 
-/** One image admitted by the attachment service; the ref is an opaque string. */
+/** One image handed to the attachment service for admission. */
 export interface SaveImageAttachment {
   data: Uint8Array;
   mediaType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
   name?: string;
 }
 
+/**
+ * Durable reference to one admitted image (`ImageAttachmentRef` in
+ * `@deepseek-ai/dsh-attachment`). It is an object, not an id string: the host
+ * validates a tool's canonical value against the declared output schema and
+ * then puts the same object into the `image` content block.
+ */
+export interface ImageAttachmentRef {
+  /** Opaque storage identifier; never a filesystem path or bearer URL. */
+  readonly attachmentId: string;
+  /** Media type verified from the stored bytes. */
+  readonly mediaType: SaveImageAttachment['mediaType'];
+  /** Exact encoded byte length. */
+  readonly bytes: number;
+  /** Intrinsic encoded width in pixels. */
+  readonly width: number;
+  /** Intrinsic encoded height in pixels. */
+  readonly height: number;
+  /** Optional display name, stripped of local path information. */
+  readonly name?: string;
+  /** Input dimensions before normalization scaling, when it downscaled. */
+  readonly originalDimensions?: { readonly width: number; readonly height: number };
+}
+
 export interface AttachmentsService {
-  saveImages(inputs: readonly SaveImageAttachment[]): Promise<readonly string[]>;
+  saveImages(inputs: readonly SaveImageAttachment[]): Promise<readonly ImageAttachmentRef[]>;
 }
 
 /** Runtime skill contributed by a plugin (`ctx.skills.register`). */
