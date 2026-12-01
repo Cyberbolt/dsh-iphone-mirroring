@@ -23,13 +23,19 @@ import type { Logger } from '../util/log.js';
 import { boundText, joinSections, toModelError } from './format.js';
 import { paramsToSchema } from './params.js';
 import { upstreamFor, selectSpecs, type ToolLanguage, type ToolSpec } from './specs.js';
-import { formatSurface, parseScreen } from './surface.js';
+import { classifyScreen, diffScreen, formatSurface, type ScreenRead } from './surface.js';
 import type { TargetGuard } from './target.js';
 
-/** Upstream calls used to read the screen around an action. */
+/** Upstream call used to read the screen around an action. */
 const SCREEN_TOOL = 'describe_screen';
-const SCREEN_ARGS = { omit_screenshot: true, text_only: true, settle_ms: 0 } as const;
 const SCREEN_TIMEOUT_MS = 60_000;
+/** The before-read is a baseline: the pre-action frame is exactly what it wants. */
+const BEFORE_SETTLE_MS = 0;
+/** The after-read waits for a steady frame: the mirror lags the device. */
+const AFTER_SETTLE_MS = 300;
+/** When nothing changed, a longer wait separates a stale frame from a real no-op. */
+const AFTER_RETRY_SETTLE_MS = 700;
+const AFTER_RETRY_DELAY_MS = 150;
 
 /**
  * The canonical value of an admitted image, mirroring the host's own
@@ -150,7 +156,7 @@ async function runSpec(
   assertCuratedTarget(spec, deps);
 
   const plan = surfacePlan(spec, args, deps);
-  const before = plan.before ? await readScreen(deps, exec).catch(() => null) : null;
+  const before = plan.before ? await readScreen(deps, exec, BEFORE_SETTLE_MS) : null;
 
   let result;
   try {
@@ -171,7 +177,9 @@ async function runSpec(
 
   deps.targets.record(upstream, upstreamArgs, payload.text, deps.engine.snapshot());
 
-  const after = plan.after ? await readScreen(deps, exec).catch(() => null) : null;
+  const after = plan.after
+    ? await confirmAfter(before, await readScreen(deps, exec, AFTER_SETTLE_MS), deps, exec)
+    : null;
   const surface = plan.after
     ? formatSurface({ before, after, screenChars: deps.screenChars, deltaMax: deps.deltaMax })
     : '';
@@ -205,17 +213,66 @@ function surfacePlan(spec: ToolSpec, args: Record<string, unknown>, deps: ToolDe
   return { before: !hasExpect, after: true };
 }
 
-async function readScreen(deps: ToolDeps, exec: ToolRunContext): Promise<string[]> {
-  const result = await deps.engine.call(
-    SCREEN_TOOL,
-    { ...SCREEN_ARGS },
-    {
-      signal: exec.signal,
-      timeoutMs: SCREEN_TIMEOUT_MS,
-    },
-  );
-  if (result.isError) return [];
-  return parseScreen(readResult(result).text);
+/**
+ * Read the screen, or `null` when the engine could not answer at all.
+ *
+ * The reply is classified rather than reduced to an element list: a capture
+ * that failed, a frame that is mid-transition and a paused mirroring session
+ * all produce few or no elements, and none of them mean "the screen is empty".
+ */
+async function readScreen(
+  deps: ToolDeps,
+  exec: ToolRunContext,
+  settleMs: number,
+): Promise<ScreenRead | null> {
+  try {
+    const result = await deps.engine.call(
+      SCREEN_TOOL,
+      { omit_screenshot: true, text_only: true, settle_ms: settleMs },
+      { signal: exec.signal, timeoutMs: SCREEN_TIMEOUT_MS },
+    );
+    return classifyScreen(readResult(result).text, result.isError === true);
+  } catch {
+    // A failed read degrades the surface block, never the action's own result.
+    return null;
+  }
+}
+
+/**
+ * Re-read once when the action appears to have changed nothing.
+ *
+ * A single read right after an action can return the pre-action frame, which
+ * would tell the model "no text change" about a tap that did land. One extra
+ * read with a longer settle separates a stale frame from a real no-op, and it
+ * costs anything only on calls that look like no-ops.
+ */
+async function confirmAfter(
+  before: ScreenRead | null,
+  after: ScreenRead | null,
+  deps: ToolDeps,
+  exec: ToolRunContext,
+): Promise<ScreenRead | null> {
+  if (after === null || after.status !== 'ok') return after;
+  if (before === null || before.status !== 'ok') return after;
+  if (diffScreen(before.elements, after.elements, deps.deltaMax).changed) return after;
+  await delay(AFTER_RETRY_DELAY_MS, exec);
+  return (await readScreen(deps, exec, AFTER_RETRY_SETTLE_MS)) ?? after;
+}
+
+/** Wait, unless the call was already cancelled. */
+function delay(ms: number, exec: ToolRunContext): Promise<void> {
+  if (exec.signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      exec.signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    exec.signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 async function admitImage(

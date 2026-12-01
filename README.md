@@ -54,22 +54,22 @@ The row inserts with default configuration; override any key under the same `id`
 
 ## Tools
 
-| Tool                          | What it does                                                                          |
-| ----------------------------- | ------------------------------------------------------------------------------------- |
-| `iphone_status`               | connection state; `deep: true` runs the full health check                             |
-| `iphone_screen`               | screen text with tap points (`query`, `scroll`, `text_only`, `image`)                 |
-| `iphone_screenshot`           | the screen as a PNG image (`region`, `scale`)                                         |
-| `iphone_tap`                  | tap text (OCR-matched) or a point; `index` for duplicate labels; reports what changed |
-| `iphone_type`                 | type into the focused field (`clear`, `keyboard_layout`)                              |
-| `iphone_key`                  | return/escape/tab/delete/arrows or one character, with modifiers                      |
-| `iphone_swipe`                | swipe between two window points (`expect`, `expect_change`)                           |
-| `iphone_scroll_to`            | scroll until a label shows, or `to_top: true` back to the top                         |
-| `iphone_home` / `iphone_back` | Home Screen / back chevron                                                            |
-| `iphone_launch`               | launch an app by name, or open a URL in Safari                                        |
-| `iphone_app`                  | app switcher, Spotlight, force-quit an app (`reset`), restart mirroring               |
-| `iphone_clipboard`            | exact text off the phone through Universal Clipboard                                  |
-| `iphone_run`                  | replay a multi-step flow in one call                                                  |
-| `iphone_raw`                  | escape hatch: any upstream tool by name, validated against the installed engine       |
+| Tool                          | What it does                                                                                         |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `iphone_status`               | connection state; `deep: true` runs the full health check, `orientation: true` reports the window    |
+| `iphone_screen`               | screen text with tap points (`query`, `scroll`, `at`, `settle_ms`, `text_only`, `image`)             |
+| `iphone_screenshot`           | the screen as a PNG image (`region`, `scale`)                                                        |
+| `iphone_tap`                  | tap text (OCR-matched) or a point; `index` for duplicate labels, `cursor_mode`; reports what changed |
+| `iphone_type`                 | type into the focused field (`clear`, `keyboard_layout`)                                             |
+| `iphone_key`                  | return/escape/tab/delete/arrows or one character, with modifiers                                     |
+| `iphone_swipe`                | swipe between two window points (`expect`, `expect_change`, `cursor_mode`)                           |
+| `iphone_scroll_to`            | scroll until a label shows, or `to_top: true` back to the top                                        |
+| `iphone_home` / `iphone_back` | Home Screen / back chevron                                                                           |
+| `iphone_launch`               | launch an app by name, or open a URL in Safari                                                       |
+| `iphone_app`                  | app switcher, Spotlight, force-quit an app (`reset`), restart mirroring                              |
+| `iphone_clipboard`            | exact text off the phone through Universal Clipboard                                                 |
+| `iphone_run`                  | replay a multi-step flow in one call                                                                 |
+| `iphone_raw`                  | escape hatch: any upstream tool by name, validated against the installed engine                      |
 
 `advancedTools: true` adds `iphone_gesture` (long press, double tap, drag, pinch, rotate, shake),
 `iphone_touch` (a finger held across calls), `iphone_hold` (keys, and mouse drag, held), `iphone_record`,
@@ -89,6 +89,14 @@ Visible: 社交网络 · 知乎 · 微信 · QQ · …
 One call instead of "tap, then read the screen, then decide". `after` reads only the final screen;
 `none` returns the engine's own text. An explicit `expect` makes the engine wait for a label, so the
 before-read is skipped.
+
+The read-back never guesses. A screen that could not be read, a frame that is mid-transition and a
+paused mirroring session each get their own line — "could not be read … the action's own result
+stands", "blank … the device is transitioning", "paused …" — and none of them renders a difference, so
+a failed read can never look like the screen was wiped. When the comparison finds no change, one more
+read with a longer settle (700 ms) confirms it, so a stale frame is not reported as "no text change".
+Icon-area and status-bar jitter (bullets, badges, counters, the clock, one-glyph OCR flips) is filtered
+out of the difference.
 
 ## Approvals
 

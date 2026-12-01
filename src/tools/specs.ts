@@ -111,6 +111,10 @@ const EXPECT_TIMEOUT = pInteger('Seconds to wait for `expect` (default: the engi
 const EXPECT_CHANGE = pBoolean(
   'Use instead of `expect` when you cannot name the text that follows: the call fails when the screen did not change.',
 );
+const CURSOR_MODE = pEnum(
+  ['direct', 'preserving'],
+  'Cursor: `direct` (default) leaves it at the tap, `preserving` restores it after.',
+);
 
 /**
  * `expect` names the text that must follow; `expect_change` only asks for a
@@ -186,19 +190,23 @@ const CORE: readonly ToolSpec[] = [
   {
     name: 'iphone_status',
     upstream: 'status',
-    upstreams: ['status', 'check_health'],
-    resolveUpstream: (args) => (argBoolean(args, 'deep') === true ? 'check_health' : 'status'),
+    upstreams: ['status', 'check_health', 'get_orientation'],
+    resolveUpstream: (args) => {
+      if (argBoolean(args, 'orientation') === true) return 'get_orientation';
+      return argBoolean(args, 'deep') === true ? 'check_health' : 'status';
+    },
     approval: 'read',
     surface: 'none',
     timeoutMs: 60_000,
     describe: {
-      en: 'Check the iPhone connection through macOS iPhone Mirroring: connected, paused, or not running. `deep: true` runs every health check (slower) when tools start failing.',
-      zh: '检查 iPhone 镜像连接：已连接、已暂停或没在运行。`deep: true` 跑完整自检（较慢），适合工具开始报错时排查。',
+      en: 'Check the iPhone connection through macOS iPhone Mirroring: connected, paused, or not running. `deep: true` runs every health check (slower) when tools start failing; `orientation: true` reports portrait/landscape and the window size instead.',
+      zh: '检查 iPhone 镜像连接：已连接、已暂停或没在运行。`deep: true` 跑完整自检（较慢），适合工具开始报错时排查；`orientation: true` 改为报告横竖屏与窗口尺寸。',
     },
     params: {
       deep: pBoolean(
         'Run the full health check. Slower, but names the failing prerequisite and its fix.',
       ),
+      orientation: pBoolean('Report portrait/landscape and the window size, not the connection.'),
     },
     build: () => ({}),
   },
@@ -218,17 +226,26 @@ const CORE: readonly ToolSpec[] = [
       image: pBoolean('Also return the screenshot. Off by default to save context.'),
       scroll: pBoolean('Scroll through the whole page and collect every element.'),
       max_scrolls: pInteger('With `scroll`: at most this many scrolls (default 10).'),
+      at: pNumberTuple('With `scroll`: scroll at this [x, y] point, for a list inside the screen.'),
+      settle_ms: pInteger('Wait this long for a steady frame; 0 may read a stale one.'),
       text_only: pBoolean('Drop tap coordinates: use when you only need to read.'),
     },
     build: (args) => {
       const out: Record<string, unknown> = { omit_screenshot: argBoolean(args, 'image') !== true };
       const query = argString(args, 'query');
       if (query !== undefined) out['query'] = query;
+      const at = argNumberTuple(args, 'at', 2);
+      const max = argInteger(args, 'max_scrolls');
       if (argBoolean(args, 'scroll') === true) {
         out['scroll'] = true;
-        const max = argInteger(args, 'max_scrolls');
         if (max !== undefined) out['max_scrolls'] = max;
+        if (at !== undefined) out['at'] = at;
+      } else if (at !== undefined || max !== undefined) {
+        // Upstream refuses both without `scroll`; say so before sending anything.
+        throw new UsageError('`at` and `max_scrolls` only apply with `scroll: true`.');
       }
+      const settle = argInteger(args, 'settle_ms');
+      if (settle !== undefined) out['settle_ms'] = settle;
       if (argBoolean(args, 'text_only') === true) out['text_only'] = true;
       return out;
     },
@@ -284,6 +301,7 @@ const CORE: readonly ToolSpec[] = [
       y: pNumber('Point Y in window points. Needs `x`.'),
       image_size: IMAGE_SIZE,
       image_region: IMAGE_REGION,
+      cursor_mode: CURSOR_MODE,
       expect: EXPECT,
       expect_change: EXPECT_CHANGE,
       expect_timeout: EXPECT_TIMEOUT,
@@ -312,6 +330,7 @@ const CORE: readonly ToolSpec[] = [
         y: text === undefined ? y : undefined,
         image_size: argNumberTuple(args, 'image_size', 2),
         image_region: argNumberTuple(args, 'image_region', 4),
+        cursor_mode: argString(args, 'cursor_mode'),
         ...expectArgs(args),
       });
     },
@@ -385,6 +404,7 @@ const CORE: readonly ToolSpec[] = [
       to_x: pNumberRequired('End X in window points.'),
       to_y: pNumberRequired('End Y in window points.'),
       duration_ms: pInteger('Duration in ms (default 300).'),
+      cursor_mode: CURSOR_MODE,
       expect: EXPECT,
       expect_change: EXPECT_CHANGE,
       expect_timeout: EXPECT_TIMEOUT,
@@ -393,6 +413,7 @@ const CORE: readonly ToolSpec[] = [
       compact({
         ...corners(args),
         duration_ms: argInteger(args, 'duration_ms'),
+        cursor_mode: argString(args, 'cursor_mode'),
         ...expectArgs(args),
       }),
   },
@@ -656,12 +677,17 @@ const ADVANCED: readonly ToolSpec[] = [
       duration_ms: pInteger('Gesture duration in ms.'),
       scale: pNumber('Pinch factor: above 1 zooms in, below 1 zooms out.'),
       degrees: pNumber('Rotation in degrees; positive is counter-clockwise.'),
+      cursor_mode: CURSOR_MODE,
     },
     build: (args) => {
       const action = requireString(args, 'action');
       if (action === 'shake') return {};
       if (action === 'drag') {
-        return compact({ ...corners(args), duration_ms: argInteger(args, 'duration_ms') });
+        return compact({
+          ...corners(args),
+          duration_ms: argInteger(args, 'duration_ms'),
+          cursor_mode: argString(args, 'cursor_mode'),
+        });
       }
       const centre = point(args);
       if (action === 'pinch') {
@@ -675,10 +701,15 @@ const ADVANCED: readonly ToolSpec[] = [
         if (degrees === undefined) throw new UsageError('`degrees` is required for rotate.');
         return compact({ ...centre, degrees, duration_ms: argInteger(args, 'duration_ms') });
       }
+      const cursorMode = argString(args, 'cursor_mode');
       if (action === 'long_press') {
-        return compact({ ...centre, duration_ms: argInteger(args, 'duration_ms') });
+        return compact({
+          ...centre,
+          duration_ms: argInteger(args, 'duration_ms'),
+          cursor_mode: cursorMode,
+        });
       }
-      return centre;
+      return compact({ ...centre, cursor_mode: cursorMode });
     },
   },
 

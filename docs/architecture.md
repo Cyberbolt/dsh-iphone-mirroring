@@ -94,6 +94,36 @@ Visible: 设置 · 通用 · 无线局域网 · …
 `screenChars` and `deltaMax` bound the block; a failed read degrades the block, never the action's own
 result.
 
+### Every read is classified
+
+`describe_screen` does not always return a listing: the engine writes a marker instead when the capture
+failed, text recognition did not run, the frame is a uniform fill, or the mirroring session is paused.
+`classifyScreen` turns the reply into `ok | blank | failed | paused`, and the surface says which one it
+is:
+
+- no answer or `failed` — "Screen: could not be read …; the action's own result stands."
+- `blank` — "Screen: blank — the device is transitioning; read again once it has drawn."
+- `paused` — "Screen: iPhone Mirroring is paused; this frame shows the interruption, not the app."
+
+None of those renders a difference. An unclassified read used to yield an empty element list, which a
+set difference can only explain as "gone: everything": the reply told the model the screen had been
+wiped when in fact nothing had been read.
+
+### A stale frame is not "no change"
+
+The mirror lags the device, so a read taken right after an action can still show the pre-action frame.
+The after-read therefore asks for a steady frame (`settle_ms: 300`), and when the comparison finds no
+change it reads once more with a longer settle (700 ms) before the reply claims nothing happened. The
+retry costs time only on calls that already look like no-ops.
+
+### OCR jitter is not a change
+
+Two reads of an unchanged screen disagree on icon-area text and on the status bar. The difference
+ignores elements with fewer than two letters (bullets, badges, counters, the clock) and pairs an
+addition with a removal that is one edit away ("淘寶" vs "淘宝"), so neither is reported. The cost is
+that a label which really changed by one glyph reads as no change; the `Visible` line still shows the
+new text.
+
 ## Approvals
 
 The plugin does not prompt. It answers `tools/pre-execute` with `{ kind: 'ask' }` for the calls its

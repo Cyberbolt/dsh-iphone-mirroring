@@ -1,26 +1,34 @@
 #!/usr/bin/env node
 /**
- * Live, read-only check against the real engine.
+ * Live, read-only check against the real engine, through both layers.
  *
  * Requires `pnpm build` (it imports dist/) and a Mac with mirroir-mcp installed
- * and iPhone Mirroring connected. It never taps or types unless `--act` is
- * passed, which performs a single `press_home` and reports the surface delta.
+ * and iPhone Mirroring connected. The engine layer checks the binary, the
+ * catalogue and the raw calls; the tool layer runs the same definitions the
+ * host registers, so a broken read-back (a failed screen read reported as an
+ * empty screen, a stale frame reported as "no change") shows up here too.
+ *
+ * It never taps or types unless `--act` is passed, which performs a single
+ * `iphone_home` through the tool layer and prints the surface block it returns.
  *
  * Usage: node scripts/e2e.mjs [--act] [--bin /path/to/mirroir-mcp]
  */
 
-const args = process.argv.slice(2);
-const act = args.includes('--act');
-const binIndex = args.indexOf('--bin');
-const explicitBin = binIndex >= 0 ? args[binIndex + 1] : undefined;
+const argv = process.argv.slice(2);
+const act = argv.includes('--act');
+const binIndex = argv.indexOf('--bin');
+const explicitBin = binIndex >= 0 ? argv[binIndex + 1] : undefined;
 
 let modules;
 try {
   modules = {
     bin: await import('../dist/engine/bin.js'),
-    client: await import('../dist/engine/client.js'),
+    engine: await import('../dist/engine/engine.js'),
     result: await import('../dist/engine/result.js'),
+    build: await import('../dist/tools/build.js'),
     surface: await import('../dist/tools/surface.js'),
+    target: await import('../dist/tools/target.js'),
+    log: await import('../dist/util/log.js'),
   };
 } catch (error) {
   console.error(`e2e: dist/ is missing (run \`pnpm build\` first): ${error.message}`);
@@ -28,15 +36,28 @@ try {
 }
 
 const { installHints, isAtLeast, lookupBin, MINIMUM_VERSION, probeVersion } = modules.bin;
-const { McpStdioClient } = modules.client;
+const { Engine } = modules.engine;
 const { readResult } = modules.result;
-const { parseScreen, formatSurface } = modules.surface;
+const { buildToolDefinitions } = modules.build;
+const { classifyScreen } = modules.surface;
+const { TargetGuard } = modules.target;
+const { createLogger } = modules.log;
 
 const problems = [];
-const check = (condition, message) => {
+/**
+ * Record one check. A failed check can carry the fix, which is the difference
+ * between "the plugin is broken" and "this process is not allowed to look".
+ */
+const check = (condition, message, hint) => {
   console.log(`${condition ? '✓' : '✗'} ${message}`);
-  if (!condition) problems.push(message);
+  if (!condition) problems.push(hint === undefined ? message : `${message}\n  → ${hint}`);
+  return condition;
 };
+
+const CAPTURE_HINT =
+  'this process cannot capture the screen. Grant Screen Recording to the app that runs the engine ' +
+  '(System Settings → Privacy & Security → Screen & System Audio Recording) and keep the iPhone ' +
+  'Mirroring window visible: the fallback path can only read the front window.';
 
 const lookup =
   explicitBin === undefined
@@ -55,17 +76,18 @@ if (probe.version !== undefined) {
   check(isAtLeast(probe.version), `version is at least ${MINIMUM_VERSION}`);
 }
 
-const client = await McpStdioClient.start({
-  bin,
-  clientName: 'dsh-iphone-mirroring-e2e',
+const logger = createLogger('e2e', () => undefined);
+const engine = new Engine({
+  binConfig: bin,
   clientVersion: '0.0.0',
-  startTimeoutMs: 20_000,
   requestTimeoutMs: 120_000,
+  startTimeoutMs: 20_000,
+  maxRestarts: 1,
+  logger,
 });
-console.log(`protocol: ${client.protocolVersion} · server ${client.serverInfo.version ?? '?'}`);
 
 try {
-  const tools = await client.listTools();
+  const tools = await engine.catalog();
   check(tools.length >= 40, `tools/list returned ${tools.length} tools`);
   const names = new Set(tools.map((tool) => tool.name));
   for (const required of [
@@ -79,7 +101,7 @@ try {
     check(names.has(required), `upstream has ${required}`);
   }
 
-  // The 0.53 additions the plugin's newer parameters map onto.
+  // The additions the plugin's newer parameters map onto.
   if (probe.version !== undefined && isAtLeast(probe.version, '0.53.0')) {
     for (const required of [
       'scroll_to_top',
@@ -95,72 +117,141 @@ try {
       'restart_mirroring',
       'list_targets',
       'switch_target',
+      'get_orientation',
     ]) {
       check(names.has(required), `upstream has ${required}`);
     }
+  }
+
+  // Every parameter the curated tools forward must exist on the installed
+  // engine, or a newer release is needed.
+  const supported = (tool, parameter) => {
+    const schema = tools.find((entry) => entry.name === tool)?.inputSchema;
+    return Object.prototype.hasOwnProperty.call(schema?.properties ?? {}, parameter);
+  };
+  for (const [tool, parameter] of [
+    ['describe_screen', 'at'],
+    ['describe_screen', 'settle_ms'],
+    ['tap', 'cursor_mode'],
+    ['swipe', 'cursor_mode'],
+    ['long_press', 'cursor_mode'],
+    ['tap', 'index'],
+    ['tap', 'expect_change'],
+  ]) {
+    check(supported(tool, parameter), `${tool} accepts ${parameter}`);
   }
 
   const readOnly = (name) => tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint;
   check(readOnly('describe_screen') === true, 'describe_screen is annotated read-only');
   check(readOnly('tap') === false, 'tap is annotated as changing the phone');
 
-  const status = readResult(await client.callTool('status', {}));
+  const status = readResult(await engine.call('status', {}));
   check(status.text.length > 0, `status: ${status.text.split('\n')[0]?.slice(0, 80)}`);
 
-  const health = readResult(await client.callTool('check_health', {}));
+  const health = readResult(await engine.call('check_health', {}));
   check(
     !health.text.toLowerCase().includes('failed') || health.text.includes('passed'),
     `check_health: ${health.text.split('\n')[0]}`,
   );
 
-  const screen = readResult(
-    await client.callTool('describe_screen', {
-      omit_screenshot: true,
-      text_only: true,
-      settle_ms: 0,
-    }),
-  );
-  const elements = parseScreen(screen.text);
-  check(screen.text.length > 0, `describe_screen returned ${screen.text.length} characters`);
-  console.log(
-    `  parsed ${elements.length} elements, first: ${elements.slice(0, 3).join(' · ') || '(none)'}`,
-  );
+  const screenReply = await engine.call('describe_screen', {
+    omit_screenshot: true,
+    text_only: true,
+    settle_ms: 0,
+  });
+  const screen = classifyScreen(readResult(screenReply).text, screenReply.isError);
+  if (screen.status === 'failed') {
+    check(false, 'describe_screen could not read the screen', CAPTURE_HINT);
+  } else {
+    check(screen.elements.length > 0, `describe_screen read ${screen.elements.length} elements`);
+    console.log(`  first: ${screen.elements.slice(0, 3).join(' · ') || '(none)'}`);
+  }
 
-  const shot = readResult(await client.callTool('screenshot', { scale: 0.2 }));
-  check(shot.images.length === 1, `screenshot returned ${shot.images.length} image block(s)`);
+  const shot = readResult(await engine.call('screenshot', { scale: 0.2 }));
+  if (
+    !check(shot.images.length === 1, `screenshot returned ${shot.images.length} image block(s)`)
+  ) {
+    console.log(`  → ${CAPTURE_HINT}`);
+    if (shot.text.length > 0) console.log(`  engine said: ${shot.text.split('\n')[0]}`);
+  }
   if (shot.images[0] !== undefined) {
     console.log(`  image: ${shot.images[0].mediaType}, ${shot.images[0].data.byteLength} bytes`);
   }
 
+  // ── tool layer: the definitions the host really registers ────────────────
+  const definitions = new Map(
+    buildToolDefinitions({
+      engine,
+      targets: new TargetGuard(),
+      language: 'en',
+      surface: 'delta',
+      screenChars: 400,
+      deltaMax: 8,
+      advancedTools: true,
+      logger,
+    }).map((definition) => [definition.name, definition]),
+  );
+  check(definitions.size === 24, `tool layer registered ${definitions.size} tools`);
+
+  const signal = new AbortController().signal;
+  /** Run one tool definition; a tool error is reported, never thrown at the script. */
+  const runTool = async (name, args = {}) => {
+    const definition = definitions.get(name);
+    if (definition === undefined) return { text: '', error: `no tool named ${name}` };
+    try {
+      const value = await definition.execute(args, { signal });
+      return { text: typeof value?.text === 'string' ? value.text : '', error: undefined };
+    } catch (error) {
+      return { text: '', error: String(error?.message ?? error) };
+    }
+  };
+  /** The first line of a tool error, for one-line check output. */
+  const briefly = (error) =>
+    String(error ?? '')
+      .split('\n')[0]
+      ?.slice(0, 160) ?? '';
+
+  const statusText = await runTool('iphone_status');
+  check(
+    statusText.text.length > 0,
+    `iphone_status: ${briefly(statusText.text)}`,
+    briefly(statusText.error),
+  );
+
+  const orientation = await runTool('iphone_status', { orientation: true });
+  check(
+    /portrait|landscape/i.test(orientation.text),
+    `iphone_status orientation: ${briefly(orientation.text)}`,
+    briefly(orientation.error),
+  );
+
+  const screenRead = await runTool('iphone_screen', { text_only: true });
+  if (screenRead.error === undefined) {
+    check(screenRead.text.length > 0, 'iphone_screen answered');
+  } else {
+    check(
+      false,
+      'iphone_screen could not read the screen',
+      `${CAPTURE_HINT}\n     engine said: ${briefly(screenRead.error)}`,
+    );
+  }
+
   if (act) {
-    const before = parseScreen(
-      readResult(
-        await client.callTool('describe_screen', {
-          omit_screenshot: true,
-          text_only: true,
-          settle_ms: 0,
-        }),
-      ).text,
+    const home = await runTool('iphone_home');
+    check(
+      home.text.includes('<surface>'),
+      'iphone_home answered with a <surface> block',
+      briefly(home.error),
     );
-    const home = readResult(await client.callTool('press_home', {}));
-    const after = parseScreen(
-      readResult(
-        await client.callTool('describe_screen', {
-          omit_screenshot: true,
-          text_only: true,
-          settle_ms: 0,
-        }),
-      ).text,
-    );
-    console.log(`action: press_home → ${home.text.split('\n')[0]}`);
-    console.log(formatSurface({ before, after, screenChars: 400, deltaMax: 8 }));
+    if (home.text.length > 0) console.log(home.text);
   }
 } finally {
-  await client.close();
+  await engine.close();
 }
 
 if (problems.length > 0) {
   console.error(`\ne2e: ${problems.length} check(s) failed`);
+  for (const problem of problems) console.error(`  ✗ ${problem}`);
   process.exit(1);
 }
 console.log('\ne2e: ok');

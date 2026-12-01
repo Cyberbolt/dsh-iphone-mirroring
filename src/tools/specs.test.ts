@@ -20,13 +20,19 @@ const byName = new Map(baseline.tools.map((tool) => [tool.name, tool]));
 
 /** One fixture per call shape a spec supports, used to check argument drift. */
 const SAMPLES: Record<string, readonly Record<string, unknown>[]> = {
-  iphone_status: [{}, { deep: true }],
-  iphone_screen: [{}, { query: 'x', image: true, scroll: true, max_scrolls: 3, text_only: true }],
+  iphone_status: [{}, { deep: true }, { orientation: true }],
+  iphone_screen: [
+    {},
+    { query: 'x', image: true, scroll: true, max_scrolls: 3, text_only: true },
+    { scroll: true, at: [100, 400] },
+    { settle_ms: 0 },
+  ],
   iphone_screenshot: [{}, { region: [0, 0, 10, 10], scale: 0.5, settle_ms: 0 }],
   iphone_tap: [
     { text: 'x' },
     { text: 'x', index: 2, expect_change: true },
     { x: 1, y: 2, image_size: [10, 20], expect: 'y', expect_timeout: 5 },
+    { x: 1, y: 2, cursor_mode: 'preserving' },
   ],
   iphone_type: [{ text: 'hi' }, { text: 'hi', clear: true, keyboard_layout: 'US' }],
   iphone_key: [
@@ -37,6 +43,7 @@ const SAMPLES: Record<string, readonly Record<string, unknown>[]> = {
   iphone_swipe: [
     { from_x: 1, from_y: 2, to_x: 3, to_y: 4, duration_ms: 150, expect: 'x' },
     { from_x: 1, from_y: 2, to_x: 3, to_y: 4, expect_change: true },
+    { from_x: 1, from_y: 2, to_x: 3, to_y: 4, cursor_mode: 'preserving' },
   ],
   iphone_scroll_to: [
     { label: 'x' },
@@ -56,8 +63,10 @@ const SAMPLES: Record<string, readonly Record<string, unknown>[]> = {
   iphone_run: [{ steps: ['home'], task: 't' }],
   iphone_gesture: [
     { action: 'long_press', x: 1, y: 2, duration_ms: 100 },
+    { action: 'long_press', x: 1, y: 2, cursor_mode: 'preserving' },
     { action: 'double_tap', x: 1, y: 2 },
     { action: 'drag', from_x: 1, from_y: 2, to_x: 3, to_y: 4, duration_ms: 300 },
+    { action: 'drag', from_x: 1, from_y: 2, to_x: 3, to_y: 4, cursor_mode: 'preserving' },
     { action: 'pinch', x: 1, y: 2, scale: 1.5 },
     { action: 'rotate', x: 1, y: 2, degrees: 45 },
     { action: 'shake' },
@@ -124,9 +133,11 @@ describe('tool surface', () => {
         0,
       );
     // Upstream 0.53: 45 tools, 46,018 chars (≈11.5k tokens). These budgets leave
-    // headroom without giving the saving back: 10,674 / 8,814 / 5,623 measured.
-    expect(payload(selectSpecs(false), 'en')).toBeLessThanOrEqual(10_800);
-    expect(payload(selectSpecs(false), 'zh')).toBeLessThanOrEqual(9_000);
+    // headroom without giving the saving back. Measured on 2026-12-01 with the
+    // orientation, at/settle_ms and cursor_mode parameters in place: 11,466 (en
+    // core), 9,563 (zh core), 5,783 (en advanced).
+    expect(payload(selectSpecs(false), 'en')).toBeLessThanOrEqual(11_600);
+    expect(payload(selectSpecs(false), 'zh')).toBeLessThanOrEqual(9_700);
     expect(
       payload(
         selectSpecs(true).filter((spec) => spec.advanced),

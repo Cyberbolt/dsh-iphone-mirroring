@@ -84,6 +84,30 @@ Visible: 设置 · 通用 · 无线局域网 · …
 `delta` 前后都读，`after` 只读最终屏幕，`none` 只回引擎原文。`screenChars` 与 `deltaMax` 控制上限；
 读屏失败只让这一段降级，不会改写动作本身的结果。
 
+### 每次读屏都有状态
+
+`describe_screen` 并不总返回元素列表：截图失败、文字识别没跑、画面是纯色过渡、镜像会话被暂停时，
+引擎会改用一行标记说明。`classifyScreen` 把回包归成 `ok | blank | failed | paused`，回读按状态说话：
+
+- 没答上或 `failed` —— 「Screen: could not be read …; the action's own result stands.」
+- `blank` —— 「Screen: blank — the device is transitioning; read again once it has drawn.」
+- `paused` —— 「Screen: iPhone Mirroring is paused; this frame shows the interruption, not the app.」
+
+这几种都不输出差异。此前读屏失败会得到一个空元素列表，而集合差只能把它解释成「gone: 全部」——
+等于告诉模型屏幕被清空了，其实是什么都没读到。
+
+### 陈旧帧不等于「没变化」
+
+镜像画面滞后于设备，动作刚做完就读，很容易读到动作前那一帧。因此事后读屏会等一个稳定帧
+（`settle_ms: 300`）；一旦比对发现没有变化，再用更长的等待（700ms）重读一次，之后才敢在回包里说没变。
+这次重读只在本来就「看起来没变化」的调用上花钱。
+
+### OCR 抖动不算变化
+
+同一张屏读两次，图标区和状态栏的文字会不一致。差异比较会忽略字母（含中日韩）少于两个的元素
+（圆点、徽标、计数器、时钟），并把「一次编辑距离」之差的增删配对（如「淘寶」/「淘宝」），两边都不报。
+代价是：真正只差一个字的改名会被当成没变——但 `Visible` 行仍会显示新文本。
+
 ## 审批
 
 插件自己不弹窗：对配置判定为高危的调用，它向 `tools/pre-execute` 回答 `{ kind: 'ask' }`，由宿主套用会话

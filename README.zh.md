@@ -52,22 +52,22 @@ DSH  ─┬─ iphone_* 工具（15 个 + 9 个可选）← 本插件：工具�
 
 ## 工具
 
-| 工具                          | 作用                                                             |
-| ----------------------------- | ---------------------------------------------------------------- |
-| `iphone_status`               | 连接状态；`deep: true` 跑完整自检                                |
-| `iphone_screen`               | 屏幕文本 + 点击坐标（`query`、`scroll`、`text_only`、`image`）   |
-| `iphone_screenshot`           | 屏幕截图（`region`、`scale`）                                    |
-| `iphone_tap`                  | 按文字（OCR 匹配）或坐标点按；`index` 处理同名元素，回报屏幕变化 |
-| `iphone_type`                 | 往已聚焦输入框输入（`clear`、`keyboard_layout`）                 |
-| `iphone_key`                  | 回车/esc/tab/删除/方向键或单字符，可带修饰键                     |
-| `iphone_swipe`                | 两点之间滑动（`expect`、`expect_change`）                        |
-| `iphone_scroll_to`            | 滚到某个文字出现，或 `to_top: true` 滚回顶部                     |
-| `iphone_home` / `iphone_back` | 回主屏 / 点返回箭头                                              |
-| `iphone_launch`               | 按名字打开应用，或在 Safari 打开链接                             |
-| `iphone_app`                  | 应用切换器、Spotlight、强退某应用（`reset`）、重启镜像           |
-| `iphone_clipboard`            | 经通用剪贴板拿到手机上的精确文字                                 |
-| `iphone_run`                  | 一次跑完多步流程                                                 |
-| `iphone_raw`                  | 逃生口：按名字调用任意底层工具，按已装引擎校验                   |
+| 工具                          | 作用                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------- |
+| `iphone_status`               | 连接状态；`deep: true` 跑完整自检，`orientation: true` 报窗口朝向                 |
+| `iphone_screen`               | 屏幕文本 + 点击坐标（`query`、`scroll`、`at`、`settle_ms`、`text_only`、`image`） |
+| `iphone_screenshot`           | 屏幕截图（`region`、`scale`）                                                     |
+| `iphone_tap`                  | 按文字（OCR 匹配）或坐标点按；`index` 处理同名元素、`cursor_mode`，回报屏幕变化   |
+| `iphone_type`                 | 往已聚焦输入框输入（`clear`、`keyboard_layout`）                                  |
+| `iphone_key`                  | 回车/esc/tab/删除/方向键或单字符，可带修饰键                                      |
+| `iphone_swipe`                | 两点之间滑动（`expect`、`expect_change`、`cursor_mode`）                          |
+| `iphone_scroll_to`            | 滚到某个文字出现，或 `to_top: true` 滚回顶部                                      |
+| `iphone_home` / `iphone_back` | 回主屏 / 点返回箭头                                                               |
+| `iphone_launch`               | 按名字打开应用，或在 Safari 打开链接                                              |
+| `iphone_app`                  | 应用切换器、Spotlight、强退某应用（`reset`）、重启镜像                            |
+| `iphone_clipboard`            | 经通用剪贴板拿到手机上的精确文字                                                  |
+| `iphone_run`                  | 一次跑完多步流程                                                                  |
+| `iphone_raw`                  | 逃生口：按名字调用任意底层工具，按已装引擎校验                                    |
 
 `advancedTools: true` 额外注册 `iphone_gesture`（长按、双击、拖拽、捏合、旋转、摇一摇）、
 `iphone_touch`（跨调用按住手指）、`iphone_hold`（按住按键并拖鼠标）、`iphone_record`、`iphone_measure`、
@@ -86,6 +86,11 @@ Visible: 社交网络 · 知乎 · 微信 · QQ · …
 
 一次调用取代「点一下、再读屏、再判断」。`after` 只读最终屏幕；`none` 只回引擎原文。给了 `expect`
 时引擎会等目标出现，因此跳过动作前的那次读取。
+
+回读不猜。读不到屏、画面在过渡、镜像被暂停，各有各的说法——「could not be read … the action's own
+result stands」、「blank … the device is transitioning」、「paused …」——这几种都不输出差异，所以一次
+失败的读屏绝不会看起来像屏幕被清空。比对没发现变化时，会再用更长的等待（700ms）重读一次确认，避免把
+陈旧帧说成「没变化」。图标区与状态栏的抖动（圆点、徽标、计数器、时钟、只差一个字的 OCR 误读）不进差异。
 
 ## 审批
 

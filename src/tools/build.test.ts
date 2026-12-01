@@ -168,6 +168,77 @@ describe('action replies', () => {
     expect(calls.map((call) => call.name)).toEqual(['describe_screen', 'tap', 'describe_screen']);
   });
 
+  it('says the screen could not be read instead of reporting it empty', async () => {
+    const { engine } = stubEngine((name, _args, index) => {
+      if (name !== 'describe_screen') return TEXT('Tapped');
+      if (index === 1) return TEXT(surfaceListing(['设置', '通用']));
+      return {
+        content: [
+          {
+            type: 'text',
+            text: 'Failed to capture/analyze screen. The capture returned no image.',
+          },
+        ],
+        isError: true,
+      };
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const value = (await definition.execute({ text: '设置' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('could not be read');
+    expect(value.text).not.toContain('gone:');
+    expect(value.text).not.toContain('0 elements');
+  });
+
+  it('names a blank frame instead of reporting an empty screen', async () => {
+    const { engine } = stubEngine((name, _args, index) => {
+      if (name !== 'describe_screen') return TEXT('Tapped');
+      if (index === 1) return TEXT(surfaceListing(['设置', '通用']));
+      return TEXT('(SCREEN BLANK — the frame is a uniform fill with no text or icons.)');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const value = (await definition.execute({ text: '设置' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('blank — the device is transitioning');
+    expect(value.text).not.toContain('gone:');
+  });
+
+  it('re-reads once when the first after-read shows no change', async () => {
+    let reads = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name !== 'describe_screen') return TEXT('Tapped');
+      reads += 1;
+      if (reads === 1) return TEXT(surfaceListing(['设置', '知乎'])); // before
+      if (reads === 2) return TEXT(surfaceListing(['设置', '知乎'])); // the frame was still pre-action
+      return TEXT(surfaceListing(['设置', '小红书'])); // settled after the retry
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const value = (await definition.execute({ text: '知乎' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('new: 小红书');
+    expect(calls.map((call) => call.name)).toEqual([
+      'describe_screen',
+      'tap',
+      'describe_screen',
+      'describe_screen',
+    ]);
+  });
+
+  it('retries at most once when the screen really did not change', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      TEXT(name === 'describe_screen' ? surfaceListing(['设置', '知乎']) : 'Tapped'),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const value = (await definition.execute({ text: '设置' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('no text change');
+    expect(calls.filter((call) => call.name === 'describe_screen')).toHaveLength(3);
+  });
+
   it('skips the before-read when an expect is given', async () => {
     const { engine, calls } = stubEngine((name) =>
       TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),
@@ -414,6 +485,8 @@ describe('argument rules', () => {
     ['iphone_hold', { keys: [] }, /keys/],
     ['iphone_hold', { keys: ['w'], drag: { from_x: 1 } }, /drag/],
     ['iphone_target', { action: 'switch' }, /target/],
+    ['iphone_screen', { at: [1, 2] }, /scroll/],
+    ['iphone_screen', { max_scrolls: 3 }, /scroll/],
   ];
 
   for (const [name, args, message] of cases) {
@@ -427,6 +500,71 @@ describe('argument rules', () => {
 });
 
 describe('new tool mappings', () => {
+  it('reads the orientation through get_orientation', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      TEXT(name === 'get_orientation' ? 'portrait, 348x766 pt' : 'ok'),
+    );
+    const status = toolOf(buildToolDefinitions(deps(engine)), 'iphone_status');
+    const value = (await status.execute({ orientation: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('portrait');
+    expect(calls.map((call) => call.name)).toEqual(['get_orientation']);
+  });
+
+  it('passes cursor_mode to the upstream gestures that declare it', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),
+    );
+    const definitions = buildToolDefinitions(deps(engine, { advancedTools: true }));
+    await toolOf(definitions, 'iphone_tap').execute(
+      { x: 1, y: 2, cursor_mode: 'preserving' },
+      { signal: SIGNAL },
+    );
+    await toolOf(definitions, 'iphone_gesture').execute(
+      { action: 'long_press', x: 1, y: 2, cursor_mode: 'preserving' },
+      { signal: SIGNAL },
+    );
+    // pinch does not take the argument upstream, so it must not be forwarded.
+    await toolOf(definitions, 'iphone_gesture').execute(
+      { action: 'pinch', x: 1, y: 2, scale: 1.5, cursor_mode: 'preserving' },
+      { signal: SIGNAL },
+    );
+    expect(calls.find((call) => call.name === 'tap')?.args).toEqual({
+      x: 1,
+      y: 2,
+      cursor_mode: 'preserving',
+    });
+    expect(calls.find((call) => call.name === 'long_press')?.args).toEqual({
+      x: 1,
+      y: 2,
+      cursor_mode: 'preserving',
+    });
+    expect(calls.find((call) => call.name === 'pinch')?.args).toEqual({
+      x: 1,
+      y: 2,
+      scale: 1.5,
+    });
+  });
+
+  it('scrolls inside a list when at is given with scroll', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),
+    );
+    const screen = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    await screen.execute(
+      { scroll: true, max_scrolls: 3, at: [100, 400], settle_ms: 0 },
+      { signal: SIGNAL },
+    );
+    expect(calls.find((call) => call.name === 'describe_screen')?.args).toEqual({
+      omit_screenshot: true,
+      scroll: true,
+      max_scrolls: 3,
+      at: [100, 400],
+      settle_ms: 0,
+    });
+  });
+
   it('maps app actions onto their upstream tools', async () => {
     const { engine, calls } = stubEngine((name) =>
       TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),

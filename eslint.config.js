@@ -57,6 +57,7 @@ export default tseslint.config(
         setInterval: 'readonly',
         clearInterval: 'readonly',
         structuredClone: 'readonly',
+        AbortController: 'readonly',
       },
     },
   },
