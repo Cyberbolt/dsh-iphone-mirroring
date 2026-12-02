@@ -39,7 +39,8 @@ import {
   type PastePrompt,
   type TextPresence,
 } from './consent.js';
-import { boundText, joinSections, toModelError } from './format.js';
+import { controlPointFor, tappedLabel } from './controls.js';
+import { boundRead, boundText, joinSections, toModelError } from './format.js';
 import { paramsToSchema } from './params.js';
 import { upstreamFor, selectSpecs, type ToolLanguage, type ToolSpec } from './specs.js';
 import { classifyScreen, diffScreen, formatSurface, type ScreenRead } from './surface.js';
@@ -247,7 +248,7 @@ async function runSpec(
   try {
     result = await callUpstream(state);
   } catch (error) {
-    throw toModelError(error);
+    throw modelError(spec, error);
   }
 
   let retried = false;
@@ -272,11 +273,11 @@ async function runSpec(
       try {
         result = await callUpstream(state);
       } catch (error) {
-        throw toModelError(error);
+        throw modelError(spec, error);
       }
       continue;
     }
-    throw toModelError(recovery.error);
+    throw modelError(spec, recovery.error);
   }
 
   const payload = readResult(result);
@@ -314,6 +315,48 @@ async function runSpec(
     }
   }
 
+  // A tap that matched a name and changed nothing is the classic dead tap: iOS
+  // draws the control above its name. Try the control once before the reply
+  // calls the tap a no-op.
+  let controlNote: string | undefined;
+  const label = spec.name === 'iphone_tap' ? tappedLabel(upstreamArgs) : undefined;
+  if (
+    label !== undefined &&
+    before !== null &&
+    before.status === 'ok' &&
+    after !== null &&
+    after.status === 'ok' &&
+    !diffScreen(before.elements, after.elements, deps.deltaMax).changed
+  ) {
+    const retried = await tapControl(state, label);
+    if (
+      retried !== null &&
+      retried.status === 'ok' &&
+      diffScreen(before.elements, retried.elements, deps.deltaMax).changed
+    ) {
+      after = retried;
+      controlNote = `"${label}" is the name drawn under a control, and the name itself does not respond: this call tapped the control above it, and the screen changed.`;
+    }
+  }
+
+  // `to_top` jumps by tapping the status bar, which an app has to opt into. When
+  // the taps were ignored the reply still says "At the top", so the plugin
+  // scrolls up itself rather than leaving the model on a page it never left.
+  let topNote: string | undefined;
+  let topMoved = false;
+  if (
+    spec.name === 'iphone_scroll_to' &&
+    args['to_top'] === true &&
+    /taps changed nothing|did not move/.test(payload.text)
+  ) {
+    const fallback = await scrollToTopByHand(state, upstreamArgs['max_taps']);
+    if (fallback !== undefined) {
+      topNote = fallback.note;
+      topMoved = fallback.moved;
+      if (fallback.moved) after = fallback.after;
+    }
+  }
+
   const surface = plan.after
     ? formatSurface({ before, after, screenChars: deps.screenChars, deltaMax: deps.deltaMax })
     : '';
@@ -328,8 +371,12 @@ async function runSpec(
 
   return {
     text: joinSections(
-      boundText(payload.text),
+      readBody(spec, args, payload.text),
       note,
+      controlNote,
+      topNote,
+      // The page moved this time, so the "use another primitive" note is stale.
+      topMoved ? undefined : gestureNote(spec, payload.text, surface),
       engineNote(spec, deps),
       targetNote(spec, deps),
       surface,
@@ -337,6 +384,185 @@ async function runSpec(
     ),
     ...(imageRef === undefined ? {} : { image: imageRef }),
   };
+}
+
+/**
+ * The text a read returns.
+ *
+ * A screen read is a glance and keeps `REPLY_LIMIT`. A page read (`scroll: true`)
+ * gets `READ_LIMIT`, because the whole point of that call is the text: at the
+ * glance limit a single article was cut after its first few paragraphs, and a
+ * model that cannot see the rest scrolls after it — the run this bound exists to
+ * prevent. The lines keep the order the engine collected them in, which is
+ * screen position per viewport; see the note in `docs/architecture.md` before
+ * trying to reorder them.
+ */
+function readBody(spec: ToolSpec, args: Record<string, unknown>, text: string): string {
+  if (spec.upstream !== SCREEN_TOOL || args['scroll'] !== true) return boundText(text);
+  return boundRead(text);
+}
+
+/**
+ * What to do instead, when a gesture or a launch just failed in a way that has a
+ * known cause.
+ *
+ * Each of these cost a run its whole budget once, because the engine's own
+ * message reads as an error to retry rather than as a door to another tool:
+ * six swipes in a row that each reported "did not move", a `to_top` that tapped
+ * a status bar that ignores taps, and a launch whose paste never landed while
+ * the app sat on the screen the whole time. Naming the working primitive is the
+ * difference between one failed call and a wrong plan.
+ */
+function gestureNote(spec: ToolSpec, text: string, surface = ''): string | undefined {
+  if (
+    spec.name === 'iphone_swipe' &&
+    /did not move|gesture is not reaching|did not lead to another screen/.test(text)
+  ) {
+    return 'A swipe reaches the phone as a drag, and content follows a drag at roughly 140 points per second, so a slow swipe crosses a third of the screen and a web view can ignore it completely: sending it again will not work. To cross a long page, `iphone_screen` with `scroll: true` reads several screens in one call; to land on text you know, `iphone_scroll_to`; to page a feed, flick — at most 150 ms over most of the screen height.';
+  }
+  if (spec.name === 'iphone_scroll_to' && /taps changed nothing/.test(text)) {
+    return 'The status-bar tap that jumps to the top is a behaviour an app has to opt into, and this one ignored it, so the page is still where it was. Scroll up with `iphone_scroll_to` and `direction: "up"` instead of asking for the top.';
+  }
+  if (spec.name === 'iphone_launch' && /were not seen on screen|paste did not reach/i.test(text)) {
+    return 'Launching by name pastes the name into Spotlight, and that paste is what failed — retrying it fails the same way. If the app is already on the screen as a suggestion or an icon, `iphone_tap` it; otherwise swipe through the Home Screen pages and tap its icon.';
+  }
+  if (
+    spec.name === 'iphone_tap' &&
+    /did not reach the iPhone|the screen read the same before and after|no text change/.test(
+      `${text}\n${surface}`,
+    )
+  ) {
+    return "A tap that matched but changed nothing often landed on an icon's *label*: an app, folder or Spotlight suggestion is drawn above its name, and tapping the name does nothing. Read the screen, take the point of that label, and tap about 30 points above it — where the icon is.";
+  }
+  return undefined;
+}
+
+/** Turn an engine failure into the reply the model reads, adding what to do next. */
+function modelError(spec: ToolSpec, error: unknown): EngineError {
+  const base = toModelError(error);
+  const extra = gestureNote(spec, base.message);
+  if (extra === undefined) return base;
+  return new EngineError(base.code, `${base.message}\n\n${extra}`, {
+    ...(base.hint === undefined ? {} : { hint: base.hint }),
+    ...(base.detail === undefined ? {} : { detail: base.detail }),
+  });
+}
+
+/** Swipes a `to_top` fallback may spend, and the slice of the screen each one drags. */
+const TOP_FALLBACK_MAX_SWIPES = 6;
+const TOP_FALLBACK_FROM_FRACTION = 0.3;
+const TOP_FALLBACK_TO_FRACTION = 0.92;
+const TOP_FALLBACK_DURATION_MS = 300;
+
+/**
+ * Scroll a page to its top by hand, one screen at a time.
+ *
+ * Returns undefined when the window size cannot be read (so no honest swipe can
+ * be aimed) and otherwise says how far it got: `moved` is false when even one
+ * swipe changed nothing, which is also what an app already at the top looks like.
+ */
+async function scrollToTopByHand(
+  state: CallState,
+  maxTaps: unknown,
+): Promise<{ note: string; after: ScreenRead | null; moved: boolean } | undefined> {
+  const size = await windowSize(state);
+  if (size === undefined) return undefined;
+  const budget =
+    typeof maxTaps === 'number' && maxTaps > 0
+      ? Math.min(maxTaps, TOP_FALLBACK_MAX_SWIPES)
+      : TOP_FALLBACK_MAX_SWIPES;
+
+  let previous = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
+  if (previous === null) return undefined;
+  let moved = false;
+  for (let attempt = 0; attempt < budget; attempt += 1) {
+    try {
+      const result = await state.deps.engine.call(
+        'swipe',
+        {
+          from_x: Math.round(size.width / 2),
+          from_y: Math.round(size.height * TOP_FALLBACK_FROM_FRACTION),
+          to_x: Math.round(size.width / 2),
+          to_y: Math.round(size.height * TOP_FALLBACK_TO_FRACTION),
+          duration_ms: TOP_FALLBACK_DURATION_MS,
+        },
+        { signal: state.exec.signal, timeoutMs: TAP_TIMEOUT_MS },
+      );
+      if (result.isError === true) break;
+    } catch {
+      break;
+    }
+    const next = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
+    if (next === null || next.read.status !== 'ok') break;
+    if (!diffScreen(previous.read.elements, next.read.elements, state.deps.deltaMax).changed) {
+      previous = next;
+      break;
+    }
+    moved = true;
+    previous = next;
+  }
+
+  if (!moved) {
+    return {
+      moved: false,
+      after: previous.read,
+      note: 'The status-bar tap that jumps to the top was ignored, and scrolling up changed nothing, so this screen is already at its top.',
+    };
+  }
+  return {
+    moved: true,
+    after: previous.read,
+    note: `The status-bar tap that jumps to the top was ignored; this call scrolled up instead, and the page stopped moving — what is on screen now is its top.`,
+  };
+}
+
+/** The mirrored window in points, from the engine's own orientation report. */
+async function windowSize(
+  state: CallState,
+): Promise<{ width: number; height: number } | undefined> {
+  try {
+    const result = await state.deps.engine.call(
+      'get_orientation',
+      {},
+      { signal: state.exec.signal, timeoutMs: TAP_TIMEOUT_MS },
+    );
+    const match = /(\d+)\s*x\s*(\d+)/.exec(readResult(result).text);
+    if (match === null) return undefined;
+    const width = Number(match[1]);
+    const height = Number(match[2]);
+    return width > 0 && height > 0 ? { width, height } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Tap the control a label names, and read the screen it led to.
+ *
+ * Returns null when the screen gives no control to tap: no matching label, a row
+ * that does not look like a row of controls, or a point that would land in the
+ * status bar. Nothing is sent in that case.
+ */
+async function tapControl(state: CallState, label: string): Promise<ScreenRead | null> {
+  const detail = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS, true);
+  if (detail === null) return null;
+  const point = controlPointFor(detail.text, label);
+  if (point === undefined) return null;
+  try {
+    const result = await state.deps.engine.call(
+      TAP_TOOL,
+      { x: point.x, y: point.y },
+      {
+        signal: state.exec.signal,
+        timeoutMs: TAP_TIMEOUT_MS,
+      },
+    );
+    if (result.isError === true) return null;
+  } catch {
+    return null;
+  }
+  const settled = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
+  return settled?.read ?? null;
 }
 
 /** The text a call is supposed to put on the phone, for paste verification. */
@@ -415,6 +641,34 @@ async function recover(
   }
 
   const after = detail?.read ?? null;
+
+  // A launch pastes the app name into Spotlight, and that paste can fail while
+  // the app is on the screen the whole time. Tap the app instead of reporting a
+  // dead end: this is the second-most expensive trap in the surface, because the
+  // retry the reply asks for fails the same way.
+  if (
+    state.upstream === 'launch_app' &&
+    /were not seen on screen|paste did not reach/i.test(text)
+  ) {
+    const name = state.upstreamArgs['name'];
+    if (typeof name === 'string' && name.trim() !== '') {
+      const retried = await tapControl(state, name.trim());
+      if (
+        retried !== null &&
+        retried.status === 'ok' &&
+        (after === null ||
+          after.status !== 'ok' ||
+          diffScreen(after.elements, retried.elements, state.deps.deltaMax).changed)
+      ) {
+        return {
+          kind: 'success',
+          note: `Launching "${name.trim()}" pastes the name into Spotlight, and that paste did not land; this call tapped the app on the screen instead, and the screen changed.`,
+          after: retried,
+        };
+      }
+    }
+  }
+
   const seen =
     state.target !== undefined && after !== null && after.status === 'ok'
       ? textAppears(state.target, after.elements)

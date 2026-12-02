@@ -233,7 +233,7 @@ describe('action replies', () => {
     ]);
   });
 
-  it('retries at most once when the screen really did not change', async () => {
+  it('confirms a no-op once and never repeats the tap without a control to aim at', async () => {
     const { engine, calls } = stubEngine((name) =>
       TEXT(name === 'describe_screen' ? surfaceListing(['设置', '知乎']) : 'Tapped'),
     );
@@ -242,7 +242,34 @@ describe('action replies', () => {
       text: string;
     };
     expect(value.text).toContain('no text change');
-    expect(calls.filter((call) => call.name === 'describe_screen')).toHaveLength(3);
+    // Two labels on one row is not a row of controls, so nothing else is tapped.
+    expect(calls.filter((call) => call.name === 'tap')).toHaveLength(1);
+  });
+
+  it('taps the control above a label that matched but did nothing', async () => {
+    // The Home Screen row: icons above, their names below and one shared row.
+    const row = [
+      'Screen elements (tap coordinates in points):',
+      '- "国聘" at (140, 189)',
+      '- "微信" at (74, 189)',
+      '- "中国铁路" at (230, 189)',
+      '- "高德地图" at (300, 189)',
+      '- "搜索" at (170, 60)',
+    ].join('\n');
+    const { engine, calls } = stubEngine((name) => {
+      if (name !== 'describe_screen') return TEXT('Tapped');
+      // The name tap changes nothing; the tap on the control above it opens WeChat.
+      const taps = calls.filter((call) => call.name === 'tap').length;
+      return TEXT(taps <= 1 ? row : surfaceListing(['微信', '聊天']));
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const value = (await definition.execute({ text: '微信' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    const taps = calls.filter((call) => call.name === 'tap');
+    expect(taps).toHaveLength(2);
+    expect(taps[1]?.args).toEqual({ x: 74, y: 159 });
+    expect(value.text).toContain('the name drawn under a control');
   });
 
   it('skips the before-read when an expect is given', async () => {
@@ -984,5 +1011,238 @@ describe('paste-permission prompt', () => {
     );
     expect((error as EngineError).message).toContain('<surface>');
     expect((error as EngineError).message).toContain('Nothing on screen matched');
+  });
+});
+
+describe('page reads', () => {
+  // A `scroll: true` read collects lines while it scrolls and reports them in
+  // screen order, so the same y value can mean two different rows. The plugin
+  // hands the lines on as they came; what it does change is the room they get.
+  const lines = (count: number): string =>
+    [
+      'Screen elements (page-absolute tap coordinates in points):',
+      ...Array.from(
+        { length: count },
+        (_, index) => `- "第${index}行，正文内容正文内容正文内容。" at (170, 120)`,
+      ),
+      '_meta: scroll_count=3 stop_reason=max_scrolls',
+    ].join('\n');
+
+  it('gives a page read room for a whole article', async () => {
+    // 200 lines of ~20 characters is ~4,200 characters: past the glance limit a
+    // read used to be cut at, so an article lost its second half.
+    const { engine } = stubEngine(() => TEXT(lines(200)));
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).not.toContain('truncated');
+    expect(value.text).toContain('第199行');
+  });
+
+  it('says how to continue when a page really is longer than the bound', async () => {
+    const { engine } = stubEngine(() => TEXT(lines(900)));
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('characters of the page');
+    expect(value.text).toContain('`query`');
+  });
+
+  it('keeps a plain read on the glance limit and its own order', async () => {
+    const { engine, calls } = stubEngine(() =>
+      TEXT(['Screen elements:', '- "二"', '- "一"'].join('\n')),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ text_only: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text.split('\n').filter((line) => line.startsWith('- "'))).toEqual([
+      '- "二"',
+      '- "一"',
+    ]);
+    expect(calls[0]?.args['text_only']).toBe(true);
+  });
+});
+
+describe('what to try when a gesture cannot work', () => {
+  const HEAD = surfaceListing(['公众号', 'CSDN AI 人生']);
+  const UNMOVED =
+    'Swiped from (174,600) to (174,250), but the screen did not move, also after a second swipe: the content is at its end, does not scroll that way, or the gesture is not reaching it';
+
+  it('names the read that works when a swipe moved nothing', async () => {
+    const { engine } = stubEngine((name) => (name === 'swipe' ? TEXT(UNMOVED) : TEXT(HEAD)));
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_swipe');
+    const value = (await definition.execute(
+      { from_x: 174, from_y: 600, to_x: 174, to_y: 250 },
+      { signal: SIGNAL },
+    )) as { text: string };
+    expect(value.text).toContain(UNMOVED);
+    expect(value.text).toContain('A swipe reaches the phone as a drag');
+    expect(value.text).toContain('scroll: true');
+  });
+
+  it('names it on the failing form too, so a retry is not the next move', async () => {
+    const { engine } = stubEngine((name) =>
+      name === 'swipe'
+        ? ERROR(
+            'Swiped from (174,650) to (174,180)\n\nExpected after it: the screen still read the same after 10s, so the action did not lead to another screen.',
+          )
+        : TEXT(HEAD),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_swipe');
+    const error = await definition
+      .execute(
+        { from_x: 174, from_y: 650, to_x: 174, to_y: 180, expect_change: true },
+        { signal: SIGNAL },
+      )
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+    expect((error as EngineError).message).toContain('A swipe reaches the phone as a drag');
+  });
+
+  it('says the status-bar tap was ignored when to_top changed nothing', async () => {
+    const { engine } = stubEngine((name) =>
+      name === 'scroll_to_top'
+        ? TEXT('At the top: the list scrolled up, then 2 status-bar taps changed nothing (3 taps)')
+        : TEXT(HEAD),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_scroll_to');
+    const value = (await definition.execute({ to_top: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('taps changed nothing');
+    expect(value.text).toContain('app has to opt into');
+  });
+
+  it('tells a failed launch to tap the app instead of pasting again', async () => {
+    const { engine } = stubEngine((name) =>
+      name === 'launch_app'
+        ? ERROR(
+            '2 character(s) pasted with Cmd+V were not seen on screen within 2.0s. The clipboard path needs Universal Clipboard (Handoff on the Mac and the iPhone).',
+          )
+        : TEXT(HEAD),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const error = await definition.execute({ app: '微信' }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).toContain('pastes the name into Spotlight');
+    expect((error as EngineError).message).toContain('`iphone_tap` it');
+  });
+});
+
+describe('a tap that lands on an icon label', () => {
+  it('says to aim at the icon instead of repeating the tap', async () => {
+    const { engine } = stubEngine((name) =>
+      name === 'tap'
+        ? TEXT('1. PASS tap: "微信" (0.5s) — matched via exact')
+        : TEXT(surfaceListing(['搜索', '微信'])),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const value = (await definition.execute({ text: '微信' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('icon');
+    expect(value.text).toContain('30 points above');
+  });
+});
+
+describe('a launch whose paste did not land', () => {
+  const ROW = [
+    'Screen elements (tap coordinates in points):',
+    '- "国聘" at (140, 189)',
+    '- "微信" at (74, 189)',
+    '- "中国铁路" at (230, 189)',
+    '- "高德地图" at (300, 189)',
+  ].join('\n');
+  const PASTE_FAILED =
+    'Error: 2 character(s) pasted with Cmd+V were not seen on screen within 2.0s. The clipboard path needs Universal Clipboard (Handoff on the Mac and the iPhone).';
+
+  it('taps the app on the screen instead of asking for a retry that fails too', async () => {
+    let describes = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'launch_app') return ERROR(PASTE_FAILED);
+      if (name === 'tap') return TEXT('Tapped');
+      describes += 1;
+      return TEXT(describes < 3 ? ROW : surfaceListing(['微信', '聊天']));
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ app: '微信' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    const taps = calls.filter((call) => call.name === 'tap');
+    expect(taps).toHaveLength(1);
+    expect(taps[0]?.args).toEqual({ x: 74, y: 159 });
+    expect(value.text).toContain('tapped the app on the screen instead');
+  });
+
+  it('still fails honestly when the app is nowhere on the screen', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      name === 'launch_app' ? ERROR(PASTE_FAILED) : TEXT(surfaceListing(['搜索', '设置'])),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const error = await definition.execute({ app: '微信' }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).toContain('pastes the name into Spotlight');
+    expect(calls.filter((call) => call.name === 'tap')).toHaveLength(0);
+  });
+});
+
+describe('a to_top whose status-bar taps were ignored', () => {
+  const AT_BOTTOM = surfaceListing(['文中', '末尾']);
+  const AT_TOP = surfaceListing(['标题', '开头']);
+
+  it('scrolls up by hand and says how far it got', async () => {
+    let swipes = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') {
+        swipes += 1;
+        return TEXT('Swiped');
+      }
+      if (name === 'scroll_to_top') {
+        return TEXT(
+          'At the top: the list scrolled up, then 2 status-bar taps changed nothing (3 taps)',
+        );
+      }
+      return TEXT(swipes === 0 ? AT_BOTTOM : AT_TOP);
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_scroll_to');
+    const value = (await definition.execute({ to_top: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    const swipeCalls = calls.filter((call) => call.name === 'swipe');
+    // One swipe moved the page, the next changed nothing, so it stopped there.
+    expect(swipeCalls).toHaveLength(2);
+    expect(swipeCalls[0]?.args).toMatchObject({ from_x: 174, to_x: 174, duration_ms: 300 });
+    expect(value.text).toContain('scrolled up instead');
+    expect(value.text).toContain('开头');
+    // The page moved, so the "use another primitive" note is not appended.
+    expect(value.text).not.toContain('app has to opt into');
+  });
+
+  it('says the screen is already at its top when scrolling changes nothing', async () => {
+    const { engine } = stubEngine((name) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      if (name === 'scroll_to_top') {
+        return TEXT(
+          'At the top: the list scrolled up, then 2 status-bar taps changed nothing (3 taps)',
+        );
+      }
+      return TEXT(AT_TOP);
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_scroll_to');
+    const value = (await definition.execute({ to_top: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('already at its top');
   });
 });

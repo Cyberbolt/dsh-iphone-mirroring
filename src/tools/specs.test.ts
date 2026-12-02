@@ -134,11 +134,14 @@ describe('tool surface', () => {
       );
     // Upstream 0.53: 45 tools, 46,018 chars (≈11.5k tokens). These budgets leave
     // headroom without giving the saving back. Measured on 2026-12-01 with the
-    // orientation, at/settle_ms and cursor_mode parameters in place, and again
-    // after the paste-permission wording: 11,537 (en core), 9,584 (zh core),
-    // 5,783 (en advanced).
-    expect(payload(selectSpecs(false), 'en')).toBeLessThanOrEqual(11_600);
-    expect(payload(selectSpecs(false), 'zh')).toBeLessThanOrEqual(9_700);
+    // orientation, at/settle_ms and cursor_mode parameters in place; 11,600 after
+    // the paste-permission wording, and 12,100 for the read guidance that keeps a
+    // run from spending its budget on swipes that cannot scroll a web view: the
+    // reading order of a page read, the drag speed that makes a swipe useless for
+    // distance, and the status-bar tap behind `to_top`. Measured now: 11,987 (en
+    // core), 9,785 (zh core), 5,783 (en advanced).
+    expect(payload(selectSpecs(false), 'en')).toBeLessThanOrEqual(12_100);
+    expect(payload(selectSpecs(false), 'zh')).toBeLessThanOrEqual(9_800);
     expect(
       payload(
         selectSpecs(true).filter((spec) => spec.advanced),

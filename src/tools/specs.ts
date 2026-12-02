@@ -218,8 +218,8 @@ const CORE: readonly ToolSpec[] = [
     surface: 'none',
     timeoutMs: 90_000,
     describe: {
-      en: 'Read the phone screen as text elements with tap points. Look before acting; never estimate coordinates from a screenshot. `query` keeps matching text, `scroll` walks a long list, `image` also returns the picture. Coordinates are window points.',
-      zh: '把手机屏幕读成带点击坐标的文本元素。动手前先看屏，别凭截图估坐标。`query` 只留匹配文字，`scroll` 翻长列表，`image` 连图一起回。坐标是窗口点。',
+      en: 'Read the phone screen as text elements with tap points, in reading order top to bottom. Look before acting; never estimate coordinates from a screenshot. `query` keeps matching text, `image` also returns the picture. `scroll: true` collects several screens in one call, ordered by position on screen — read it as a bag of lines, not a sequence.',
+      zh: '把手机屏幕读成带点击坐标的文本元素，自上而下即阅读顺序。动手前先看屏，别凭截图估坐标。`query` 只留匹配文字，`image` 连图一起回。`scroll: true` 一次收好几屏，行序按屏幕位置而非页面顺序——当一堆句子看，不是连续文章。',
     },
     params: {
       query: pText('Only elements whose text contains this (case and accent insensitive).'),
@@ -236,7 +236,8 @@ const CORE: readonly ToolSpec[] = [
       if (query !== undefined) out['query'] = query;
       const at = argNumberTuple(args, 'at', 2);
       const max = argInteger(args, 'max_scrolls');
-      if (argBoolean(args, 'scroll') === true) {
+      const scrolling = argBoolean(args, 'scroll') === true;
+      if (scrolling) {
         out['scroll'] = true;
         if (max !== undefined) out['max_scrolls'] = max;
         if (at !== undefined) out['at'] = at;
@@ -395,8 +396,8 @@ const CORE: readonly ToolSpec[] = [
     surface: 'delta',
     timeoutMs: 90_000,
     describe: {
-      en: 'Swipe between two points in window points. Content follows the finger: swipe up to see what is below. A fast flick (about 75% of the screen height in 150 ms) pages a feed; a long duration scrolls slowly without inertia.',
-      zh: '在两点之间滑动（窗口点）。内容跟着手指走：向上滑看下面的内容。快速甩动（约屏高 75%、150ms）能整页翻；时长越长越慢、没有惯性。',
+      en: 'Swipe between two points in window points. A swipe is a drag: content follows it at about 140 points per second, so a slow one crosses a third of the screen and some web views ignore it. Flick (at most 150 ms over 70-80% of the height) for distance or to page a feed; to read a page use `iphone_screen` with `scroll: true`.',
+      zh: '在两点之间滑动（窗口点）。滑动就是拖动：内容以约 140 点/秒跟着走，所以慢滑一次只走三分之一屏，有些网页视图干脆不理会。要跳远或整页翻就甩（时长不超过 150ms、跨度占屏高 70-80%）；读页面用 `iphone_screen` 的 `scroll: true`。',
     },
     params: {
       from_x: pNumberRequired('Start X in window points.'),
@@ -428,8 +429,8 @@ const CORE: readonly ToolSpec[] = [
     surface: 'delta',
     timeoutMs: 120_000,
     describe: {
-      en: 'Scroll until the given text shows on screen, then report the screen. `direction` says where that text is (down = further down the page), not which way the finger moves. `to_top: true` scrolls back to the top of the list instead of looking for a label.',
-      zh: '一直滚到给定文字出现在屏幕上，然后回报屏幕。`direction` 指文字在哪边（down = 页面更下方），不是手指方向。`to_top: true` 则滚回列表顶部，不找文字。',
+      en: 'Scroll until the given text shows on screen, then report the screen: right for reaching a label far down a page, since it stops the moment the text appears. `direction` says where that text is (down = further down the page), not which way the finger moves. `to_top: true` taps the status bar instead, which some apps ignore — check that the screen moved.',
+      zh: '一直滚到给定文字出现在屏幕上，然后回报屏幕：适合到达页面深处某个词，一出现就停。`direction` 指文字在哪边（down = 页面更下方），不是手指方向。`to_top: true` 改为点状态栏跳顶，有些应用不理会——看屏幕是否真的动了。',
     },
     params: {
       label: pText('Text to scroll into view, matched by OCR as the screen shows it.'),
@@ -499,8 +500,8 @@ const CORE: readonly ToolSpec[] = [
     surface: 'after',
     timeoutMs: 120_000,
     describe: {
-      en: 'Open something: `app` launches that app through Spotlight (use the name shown on the Home Screen, not a translation), `url` opens a link in Safari. Give exactly one.',
-      zh: '打开东西：`app` 用 Spotlight 启动该应用（用主屏幕上的名字，不要翻译），`url` 在 Safari 打开链接。二者只给一个。',
+      en: 'Open something: `app` launches that app through Spotlight (use the name shown on the Home Screen, not a translation), `url` opens a link in Safari. Give exactly one. A name with no Mac key is pasted, and that paste can fail: when the reply says it did not land, tap the app on screen instead of retrying.',
+      zh: '打开东西：`app` 用 Spotlight 启动该应用（用主屏幕上的名字，不要翻译），`url` 在 Safari 打开链接。二者只给一个。字在 Mac 键盘上打不出的名字要走粘贴，而粘贴可能失败：回包说没落上时改点屏幕上的应用，别重试。',
     },
     params: {
       app: pText('App display name, as shown on the Home Screen.'),

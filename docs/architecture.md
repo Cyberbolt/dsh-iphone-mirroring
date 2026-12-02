@@ -187,6 +187,66 @@ addition with a removal that is one edit away ("淘寶" vs "淘宝"), so neither
 that a label which really changed by one glyph reads as no change; the `Visible` line still shows the
 new text.
 
+### What a page read's order actually is
+
+`scroll: true` reads a page the way a person would: viewport by viewport, collecting every line it
+meets. It reports those lines sorted by their `y` — and that `y` is the point **in the viewport the line
+was seen in**, not down the page: two viewports' worth of points land in the same 0-766 range. The
+lines of screen one and screen two therefore interleave, and the listing reads as two texts shuffled
+together.
+
+That looks like a formatting bug, and sorting is not the fix because sorting by `y` is exactly what the
+engine already did. Measured on a real WeChat article (`scroll_count=2`, `total_offset=555`): the first
+viewport's lines ran from y=127 to y=681, the second viewport's from y=425 to y=681, and the whole
+listing was in ascending `y`. The plugin hands the lines on in that order, and says what the order
+means: a bag of lines, not flowing prose.
+
+What the plugin does change is the room a page read gets. It is bounded by `READ_LIMIT` (12,000
+characters) instead of the 4,000 a glance gets, because at the glance limit a single article was cut
+after its opening and the model went scrolling after text that had already arrived.
+
+Reading order comes from the unit rather than from the listing: one `describe_screen` is one viewport,
+in order, top to bottom, and that holds after any scroll. A long article reads as read, swipe, read.
+
+### A gesture that cannot work says which one can
+
+Some failures have a known cause and a known next move. A swipe is a drag, and content follows a drag at
+about 140 points per second, so a slow one crosses a third of the screen and a web view can ignore it
+entirely; `to_top` jumps by tapping the status bar, which an app has to opt into and WeChat does not;
+`iphone_launch` pastes a name that has no Mac key, and that paste can fail with the app sitting on the
+screen. Each of those replies ends with the primitive that does work, so one failed call does not become
+a plan built on a gesture that never lands.
+
+Three of them are retried rather than described, because the retry is the same act the user asked for:
+
+- **A tap on an icon's name.** iOS draws the control above its name, and the name does not respond. When
+  a tap by text matched and provably changed nothing, and the label's row looks like a row of controls
+  (three or more short labels on one line, the same test the engine uses for its own icon rows), the
+  plugin taps thirty points above the name once and reports whether that moved the screen. A word in a
+  menu or a paragraph shares its row with prose, so it is never moved.
+- **A launch whose paste did not land.** The plugin reads the screen and taps the app where it is
+  already drawn — a Spotlight suggestion, a Home Screen icon — and only reports the paste failure when
+  the app is nowhere to be seen.
+- **A `to_top` whose status-bar taps were ignored.** The engine still answers "At the top". The plugin
+  reads the window size from the engine's own orientation report and scrolls up by hand, a screen at a
+  time, until the content stops moving, then says how far it got.
+
+### Measured: one article, three runs
+
+The same request — "open WeChat, go to 公众号, read the first article it is showing and tell me what it
+says" — was given to a fresh agent with no other context, before and after the changes above:
+
+| run                          | tool calls | wall clock      | outcome                                                                                                                   |
+| ---------------------------- | ---------- | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| before                       | 41         | 11 min, aborted | no summary: eight swipes at a page that had already reached its end, then a fall back to driving the Mac's window by hand |
+| read limit and guidance only | 17         | 6 min           | summary, with four of the calls spent getting into WeChat                                                                 |
+| with the three retries       | 10         | 2.5 min         | summary; the launch healed itself in one call, and no call repeated a gesture that cannot work                            |
+
+The last run's own complaint is worth keeping: on the 公众号 page, OCR mixes the row of followed
+accounts at the top with the timestamps of the cards below it, so text alone did not say which card the
+"2 hours ago" belonged to. It took one `iphone_screenshot` to settle that. Text recognition is the
+remaining rough edge, and a screenshot is the answer this plugin already points at.
+
 ## Approvals
 
 The plugin does not prompt. It answers `tools/pre-execute` with `{ kind: 'ask' }` for the calls its
