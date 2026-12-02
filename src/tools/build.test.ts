@@ -1701,7 +1701,7 @@ describe('a URL the engine could not open', () => {
   }
 
   it('taps the address bar, types the URL and presses Return', async () => {
-    const { engine, calls } = screens([HOME, SAFARI, SAFARI, PAGE]);
+    const { engine, calls } = screens([HOME, SAFARI, SAFARI, SAFARI, PAGE, PAGE]);
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
     const value = (await definition.execute({ url: URL }, { signal: SIGNAL })) as {
       text: string;
@@ -1722,7 +1722,7 @@ describe('a URL the engine could not open', () => {
   });
 
   it('asks Spotlight for the browser when the screen does not show it', async () => {
-    const { engine, calls } = screens([NO_SAFARI, RESULTS, SAFARI, SAFARI, PAGE]);
+    const { engine, calls } = screens([NO_SAFARI, RESULTS, SAFARI, SAFARI, SAFARI, PAGE, PAGE]);
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
     const value = (await definition.execute({ url: URL }, { signal: SIGNAL })) as {
       text: string;
@@ -1747,6 +1747,7 @@ describe('a URL the engine could not open', () => {
       HOME,
       SAFARI,
       SAFARI,
+      surfaceListing(['App Store', '4.2', '安装', 'Explore the web']),
       surfaceListing(['App Store', '4.2', '安装', 'Explore the web']),
     ]);
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');

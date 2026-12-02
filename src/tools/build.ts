@@ -982,6 +982,9 @@ function keystrokeUrl(url: string): string {
 
 /** How long the keyboard takes to appear after the address bar is tapped. */
 const PAGE_ADDRESS_SETTLE_MS = 400;
+/** How long a typed URL gets to arrive, and how many looks it takes. */
+const PAGE_NAVIGATION_ATTEMPTS = 5;
+const PAGE_NAVIGATION_DELAY_MS = 600;
 
 /**
  * Tap the browser's address bar, where the current page's address is drawn.
@@ -1001,6 +1004,42 @@ async function tapAddressBar(state: CallState): Promise<boolean> {
   return callEngineTool(state, 'tap', { x: element.x, y: element.y });
 }
 
+/**
+ * The screen a navigation left, read once it has both arrived and settled.
+ *
+ * The frame right after Return is the old page (measured: opencode's console page
+ * was still on screen while the address bar already said zh.wikipedia.org), so a
+ * single read reports the wrong page. The loop waits for a screen that differs
+ * from the one before Return and then repeats itself.
+ */
+async function settledNavigation(
+  state: CallState,
+  beforeNavigation: ScreenRead | null,
+): Promise<ScreenRead | null> {
+  let previous: ScreenRead | null = null;
+  for (let attempt = 0; attempt < PAGE_NAVIGATION_ATTEMPTS; attempt += 1) {
+    await delay(PAGE_NAVIGATION_DELAY_MS, state.exec);
+    const detail = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
+    if (detail === null || detail.read.status !== 'ok') continue;
+    const moved =
+      beforeNavigation === null ||
+      beforeNavigation.status !== 'ok' ||
+      diffScreen(beforeNavigation.elements, detail.read.elements, state.deps.deltaMax).changed;
+    if (!moved) continue;
+    if (previous !== null && sameScreen(previous, detail.read)) return detail.read;
+    previous = detail.read;
+  }
+  return previous;
+}
+
+/** Whether two reads of a screen hold the same text, in order. */
+function sameScreen(a: ScreenRead, b: ScreenRead): boolean {
+  return (
+    a.elements.length === b.elements.length &&
+    a.elements.every((text, index) => text === b.elements[index])
+  );
+}
+
 /** The element the bottom bar draws the page's address on, if there is one. */
 function addressBarIn(
   listing: string,
@@ -1013,7 +1052,9 @@ function addressBarIn(
         element.x !== undefined && element.y !== undefined && element.y >= band,
     )
     .sort((a, b) => b.y - a.y);
-  return candidates.find((element) => /[.:：/／]|搜索|输入|网址|search|enter|url/i.test(element.text));
+  return candidates.find((element) =>
+    /[.:：/／]|搜索|输入|网址|search|enter|url/i.test(element.text),
+  );
 }
 
 /** The English name the engine looks the browser up under. */
@@ -1070,21 +1111,23 @@ async function openUrlByHand(
   await delay(PAGE_ADDRESS_SETTLE_MS, state.exec);
   if (!(await callEngineTool(state, 'type_text', { text: keystrokeUrl(url) }))) return null;
   if (!(await callEngineTool(state, 'press_key', { key: 'return' }))) return null;
-  // A page takes a moment to arrive; the first frame after Return is the old one.
-  await delay(AFTER_RETRY_SETTLE_MS, state.exec);
-  const settled = await readScreenDetail(state.deps, state.exec, AFTER_RETRY_SETTLE_MS);
-  if (settled === null || settled.read.status !== 'ok') return null;
+  // A page takes a moment to arrive: measured, the frame right after Return was
+  // still the previous page, and the article only appeared a second later. The
+  // read waits for a screen that changed from the one before Return and then
+  // stopped changing, so the surface shows the page the call left.
+  const settled = await settledNavigation(state, front);
+  if (settled === null) return null;
   if (
     before !== null &&
     before.status === 'ok' &&
-    !diffScreen(before.elements, settled.read.elements, state.deps.deltaMax).changed
+    !diffScreen(before.elements, settled.elements, state.deps.deltaMax).changed
   ) {
     return null;
   }
   // A changed screen is not a loaded page: measured, one call reported the URL
-  // opened while the phone sat on the App Store's Safari page. The address bar
-  // carries the page's domain, and that is the evidence.
-  return { read: settled.read, verified: showsHost(settled.read, url) };
+  // opened while the browser sat on a Google search page. The address bar carries
+  // the page's domain, and that is the evidence.
+  return { read: settled, verified: showsHost(settled, url) };
 }
 
 /**

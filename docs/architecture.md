@@ -292,7 +292,10 @@ Three of them are retried rather than described, because the retry is the same a
   name), tap the address bar itself, type the URL (ASCII, so it is typed rather than pasted), press
   Return, and report the screen the navigation left
   only when the page's own address is on it. A changed screen is not a loaded page: measured, one call
-  reported the URL opened while the phone sat on the App Store's Safari product page.
+  reported the URL opened while the browser sat on a Google search page. The read also waits for the
+  navigation to settle — the frame right after Return is still the previous page (measured: opencode's
+  console page was on screen while the address bar already said zh.wikipedia.org), so the screen that
+  is reported is one that changed from the page before Return and then stopped changing.
   The bar is found where it is drawn — in the bottom band of the screen, carrying the page's host
   ("opencode.ai") or the start page's placeholder — because Cmd+L does not reach it: measured on an
   iOS 26 mirroring session, Cmd+L answered "pressed command+l" and changed nothing, with no keyboard
