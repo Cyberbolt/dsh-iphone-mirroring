@@ -980,6 +980,42 @@ function keystrokeUrl(url: string): string {
   }
 }
 
+/** How long the keyboard takes to appear after the address bar is tapped. */
+const PAGE_ADDRESS_SETTLE_MS = 400;
+
+/**
+ * Tap the browser's address bar, where the current page's address is drawn.
+ *
+ * The bar sits in the bottom band and carries the page's host ("opencode.ai") or,
+ * on a start page, the placeholder ("搜索或输入网站名称"). Nothing is tapped when
+ * the band holds nothing that reads like an address: a blind tap in a browser is
+ * how a tab gets closed or a link opened.
+ */
+async function tapAddressBar(state: CallState): Promise<boolean> {
+  const size = await windowSize(state);
+  if (size === undefined) return false;
+  const detail = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS, true);
+  if (detail === null) return false;
+  const element = addressBarIn(detail.text, size.height);
+  if (element === undefined) return false;
+  return callEngineTool(state, 'tap', { x: element.x, y: element.y });
+}
+
+/** The element the bottom bar draws the page's address on, if there is one. */
+function addressBarIn(
+  listing: string,
+  height: number,
+): { readonly x: number; readonly y: number } | undefined {
+  const band = Math.round(height * 0.85);
+  const candidates = parseElements(listing)
+    .filter(
+      (element): element is { text: string; x: number; y: number } =>
+        element.x !== undefined && element.y !== undefined && element.y >= band,
+    )
+    .sort((a, b) => b.y - a.y);
+  return candidates.find((element) => /[.:：/／]|搜索|输入|网址|search|enter|url/i.test(element.text));
+}
+
 /** The English name the engine looks the browser up under. */
 const BROWSER_NAME = 'Safari';
 
@@ -1021,9 +1057,17 @@ async function openUrlByHand(
 ): Promise<{ readonly read: ScreenRead; readonly verified: boolean } | null> {
   const front = await bringBrowserToFront(state, detail, before);
   if (front === null) return null;
-  if (!(await callEngineTool(state, 'press_key', { key: 'l', modifiers: ['command'] }))) {
-    return null;
+  // The address bar is tapped, not reached with Cmd+L: measured on an iOS 26
+  // mirroring session, Cmd+L reported "pressed" and changed nothing at all — no
+  // keyboard, no layout shift — so every character that followed went nowhere.
+  if (!(await tapAddressBar(state))) {
+    if (!(await callEngineTool(state, 'press_key', { key: 'l', modifiers: ['command'] }))) {
+      return null;
+    }
   }
+  // The keyboard slides up after the tap; typing into a view that is still
+  // animating drops characters.
+  await delay(PAGE_ADDRESS_SETTLE_MS, state.exec);
   if (!(await callEngineTool(state, 'type_text', { text: keystrokeUrl(url) }))) return null;
   if (!(await callEngineTool(state, 'press_key', { key: 'return' }))) return null;
   // A page takes a moment to arrive; the first frame after Return is the old one.

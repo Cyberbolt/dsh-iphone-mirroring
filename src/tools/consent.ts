@@ -261,7 +261,7 @@ export const OPENED_URL_BY_HAND =
  * Store's Safari page.
  */
 export const URL_UNCONFIRMED =
-  'The browser was opened and the URL typed, but no element on the screen carries the page address, so the navigation is unconfirmed. Read the screen before typing again.';
+  'This call tried to open the browser and type the URL, but nothing on the screen carries the page address, so the navigation is unconfirmed. Read the screen before typing again — and if it is still the search results, open the browser from its own icon first.';
 
 /** Note for a call that found the prompt but was configured not to answer it. */
 export function consentUnanswered(prompt: PastePrompt): string {

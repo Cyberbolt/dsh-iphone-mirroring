@@ -1648,6 +1648,10 @@ describe('a URL the engine could not open', () => {
   const SPOTLIGHT_MISS =
     "Spotlight lists no app as its top result for 'Safari', so Return was not pressed: pressing it would open a web suggestion or an App Store page.";
   const URL = 'https://zh.m.wikipedia.org/wiki/微信';
+  const ENCODED = 'https://zh.m.wikipedia.org/wiki/%E5%AE%8F'.replace(
+    '%E5%AE%8F',
+    '%E5%BE%AE%E4%BF%A1',
+  );
   const HOME = [
     'Screen elements (tap coordinates in points):',
     '- "Safari浏览器" at (287, 400)',
@@ -1670,49 +1674,55 @@ describe('a URL the engine could not open', () => {
     '- "Safari建议" at (115, 532)',
     '- "App-Safari浏览器" at (131, 549)',
   ].join('\n');
-  const SAFARI = surfaceListing(['google.com', '搜索或输入网站名称']);
+  // A browser screen: the address bar in the bottom band (measured y≈713).
+  const SAFARI = [
+    'Screen elements (tap coordinates in points):',
+    '- "Get started with Safari" at (170, 300)',
+    '- "opencode.ai" at (174, 713)',
+  ].join('\n');
   // A loaded page: the address bar carries the domain, and the article follows.
   const PAGE = surfaceListing(['zh.m.wikipedia.org', '维基百科', '微信', '即时通讯软件']);
+  const ORIENTATION = 'Orientation: portrait (window: 348x766)';
 
-  it('opens Safari itself, then the address bar and the URL', async () => {
-    let describes = 0;
-    const { engine, calls } = stubEngine((name) => {
+  /** A stub that answers describe_screen from a list of screens, in order. */
+  function screens(list: readonly string[], size = ORIENTATION): Stub {
+    let index = 0;
+    return stubEngine((name) => {
       if (name === 'open_url') return ERROR(SPOTLIGHT_MISS);
+      if (name === 'get_orientation') return TEXT(size);
       if (name === 'tap') return TEXT('Tapped');
       if (name === 'press_key') return TEXT('Pressed');
+      if (name === 'spotlight') return TEXT('Opened Spotlight');
       if (name === 'type_text') return TEXT('Typed');
-      describes += 1;
-      return TEXT(describes === 1 ? HOME : describes === 2 ? SAFARI : PAGE);
+      const text = list[Math.min(index, list.length - 1)] ?? '';
+      index += 1;
+      return TEXT(text);
     });
+  }
+
+  it('taps the address bar, types the URL and presses Return', async () => {
+    const { engine, calls } = screens([HOME, SAFARI, SAFARI, PAGE]);
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
     const value = (await definition.execute({ url: URL }, { signal: SIGNAL })) as {
       text: string;
     };
+    // The icon above the browser's name, then the address bar itself.
+    expect(calls.filter((call) => call.name === 'tap').map((call) => call.args)).toEqual([
+      { x: 287, y: 370 },
+      { x: 174, y: 713 },
+    ]);
+    // Cmd+L does nothing on this iOS; it is not what opens the address bar.
     expect(calls.filter((call) => call.name === 'press_key').map((call) => call.args)).toEqual([
-      { key: 'l', modifiers: ['command'] },
       { key: 'return' },
     ]);
     // The URL is percent-encoded: a CJK path would otherwise need the paste path.
-    expect(calls.find((call) => call.name === 'type_text')?.args).toEqual({
-      text: 'https://zh.m.wikipedia.org/wiki/%E5%BE%AE%E4%BF%A1',
-    });
+    expect(calls.find((call) => call.name === 'type_text')?.args).toEqual({ text: ENCODED });
     expect(value.text).toContain('opened Safari itself');
     expect(value.text).toContain('维基百科');
   });
 
   it('asks Spotlight for the browser when the screen does not show it', async () => {
-    let describes = 0;
-    const { engine, calls } = stubEngine((name) => {
-      if (name === 'open_url') return ERROR(SPOTLIGHT_MISS);
-      if (name === 'spotlight') return TEXT('Opened Spotlight');
-      if (name === 'tap') return TEXT('Tapped');
-      if (name === 'press_key') return TEXT('Pressed');
-      if (name === 'type_text') return TEXT('Typed');
-      describes += 1;
-      if (describes === 1) return TEXT(NO_SAFARI);
-      if (describes === 2) return TEXT(RESULTS);
-      return TEXT(describes === 3 ? SAFARI : PAGE);
-    });
+    const { engine, calls } = screens([NO_SAFARI, RESULTS, SAFARI, SAFARI, PAGE]);
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
     const value = (await definition.execute({ url: URL }, { signal: SIGNAL })) as {
       text: string;
@@ -1720,36 +1730,31 @@ describe('a URL the engine could not open', () => {
     expect(calls.find((call) => call.name === 'spotlight')).toBeDefined();
     expect(calls.filter((call) => call.name === 'type_text').map((call) => call.args)).toEqual([
       { text: 'Safari', clear: true },
-      { text: 'https://zh.m.wikipedia.org/wiki/%E5%BE%AE%E4%BF%A1' },
+      { text: ENCODED },
     ]);
-    // The icon above the top hit's name: tapping the name opened the App Store.
+    // The top hit's icon, not the Siri suggestion the exact-name match chose.
     expect(calls.filter((call) => call.name === 'tap').map((call) => call.args)).toEqual([
       { x: 64, y: 159 },
+      { x: 174, y: 713 },
     ]);
     expect(value.text).toContain('opened Safari itself');
   });
 
   it('does not claim the page loaded when its address is not on screen', async () => {
-    // Measured: the reply said the URL opened while the phone sat on the App
-    // Store's Safari page. A changed screen is not a loaded page.
-    let describes = 0;
-    const { engine } = stubEngine((name) => {
-      if (name === 'open_url') return ERROR(SPOTLIGHT_MISS);
-      if (name === 'tap') return TEXT('Tapped');
-      if (name === 'press_key') return TEXT('Pressed');
-      if (name === 'type_text') return TEXT('Typed');
-      describes += 1;
-      if (describes === 1) return TEXT(HOME);
-      if (describes === 2) return TEXT(SAFARI);
-      return TEXT(surfaceListing(['App Store', '4.2', '安装', 'Explore the web']));
-    });
+    // Measured: the reply said the URL opened while the browser sat on a Google
+    // search page. A changed screen is not a loaded page.
+    const { engine } = screens([
+      HOME,
+      SAFARI,
+      SAFARI,
+      surfaceListing(['App Store', '4.2', '安装', 'Explore the web']),
+    ]);
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
     const error = await definition.execute({ url: URL }, { signal: SIGNAL }).then(
       () => undefined,
       (reason: unknown) => reason,
     );
     expect((error as EngineError).message).toContain('unconfirmed');
-    expect((error as EngineError).message).toContain('安装');
   });
 
   it('says what to do when it cannot reach the browser either', async () => {

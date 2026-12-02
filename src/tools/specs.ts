@@ -369,8 +369,8 @@ const CORE: readonly ToolSpec[] = [
     surface: 'delta',
     timeoutMs: 90_000,
     describe: {
-      en: 'Press a key: return, escape, tab, delete, space, up/down/left/right, or one character, with optional command/shift/option/control. Only shortcuts iOS itself implements work (Cmd+A/C/V, Cmd+L in Safari).',
-      zh: '按硬件键：return、escape、tab、delete、space、方向键，或单个字符，可带 command/shift/option/control。只有 iOS 自带的快捷键有效（Cmd+A/C/V，Safari 里 Cmd+L）。',
+      en: 'Press a key: return, escape, tab, delete, space, up/down/left/right, or one character, with optional command/shift/option/control. Only shortcuts iOS itself implements work (Cmd+A/C/V in text fields), and Cmd+L did nothing in a measured iOS 26 mirroring session: tap the address bar itself.',
+      zh: '按硬件键：return、escape、tab、delete、space、方向键，或单个字符，可带 command/shift/option/control。只有 iOS 自带的快捷键有效（Cmd+A/C/V）；Cmd+L 无效，地址栏直接点。',
     },
     params: {
       key: pTextRequired(
