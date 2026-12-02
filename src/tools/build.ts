@@ -16,10 +16,29 @@ import type {
   ToolDefinition,
   ToolRunContext,
 } from '../dsh/contracts.js';
+import type { McpCallResult } from '../engine/client.js';
 import type { Engine } from '../engine/engine.js';
 import { EngineError, hintFor } from '../engine/errors.js';
 import { describeError, readResult } from '../engine/result.js';
 import type { Logger } from '../util/log.js';
+import {
+  CONSENT_LANDED,
+  CONSENT_PARTIAL,
+  CONSENT_UNSEEN,
+  CONSENT_UNVERIFIED,
+  CONSENT_UNVERIFIABLE,
+  RUN_STOPPED,
+  consentUnanswered,
+  findPastePrompt,
+  isPictographic,
+  mayTriggerPaste,
+  PASTE_PARTIAL_SEEN,
+  PASTE_RETRY,
+  PASTE_SEEN,
+  textAppears,
+  type PastePrompt,
+  type TextPresence,
+} from './consent.js';
 import { boundText, joinSections, toModelError } from './format.js';
 import { paramsToSchema } from './params.js';
 import { upstreamFor, selectSpecs, type ToolLanguage, type ToolSpec } from './specs.js';
@@ -29,6 +48,12 @@ import type { TargetGuard } from './target.js';
 /** Upstream call used to read the screen around an action. */
 const SCREEN_TOOL = 'describe_screen';
 const SCREEN_TIMEOUT_MS = 60_000;
+/** Upstream call used to answer a screen the phone put in the way. */
+const TAP_TOOL = 'tap';
+const TAP_TIMEOUT_MS = 30_000;
+/** How often the paste-permission prompt is re-read before deciding it stayed. */
+const CONSENT_POLL_ATTEMPTS = 3;
+const CONSENT_POLL_DELAY_MS = 400;
 /** The before-read is a baseline: the pre-action frame is exactly what it wants. */
 const BEFORE_SETTLE_MS = 0;
 /** The after-read waits for a steady frame: the mirror lags the device. */
@@ -87,6 +112,11 @@ export interface ToolDeps {
   readonly screenChars: number;
   readonly deltaMax: number;
   readonly advancedTools: boolean;
+  /**
+   * Whether the plugin answers the iPhone's paste-permission prompt itself.
+   * `off` leaves the prompt alone and reports it instead.
+   */
+  readonly pasteConsent: 'auto' | 'off';
   readonly logger: Logger;
   /** Provenance of the bundled engine, when this plugin is running it. */
   readonly bundledEngine?: { readonly version: string; readonly sha256?: string };
@@ -145,6 +175,31 @@ function makeDefinition(spec: ToolSpec, deps: ToolDeps): ToolDefinition {
   };
 }
 
+/** One call, as the paste-consent recovery path needs to see it. */
+interface CallState {
+  readonly spec: ToolSpec;
+  readonly deps: ToolDeps;
+  readonly exec: ToolRunContext;
+  readonly upstream: string;
+  readonly upstreamArgs: Record<string, unknown>;
+  /** The text this call is supposed to put on the phone, when it knows it. */
+  readonly target: string | undefined;
+  /** Whether this call can put Mac pasteboard content on the phone. */
+  readonly mayPaste: boolean;
+}
+
+/** A screen read plus the raw listing, which prompt detection needs. */
+interface ScreenDetail {
+  readonly text: string;
+  readonly read: ScreenRead;
+}
+
+/** What the recovery path decided about a failed call. */
+type Recovery =
+  | { readonly kind: 'success'; readonly note: string; readonly after: ScreenRead | null }
+  | { readonly kind: 'retry'; readonly note: string }
+  | { readonly kind: 'fail'; readonly error: EngineError };
+
 async function runSpec(
   spec: ToolSpec,
   args: Record<string, unknown>,
@@ -157,31 +212,108 @@ async function runSpec(
   await assertUpstreamSupports(upstream, upstreamArgs, deps, exec);
   assertCuratedTarget(spec, deps);
 
-  const plan = surfacePlan(spec, args, deps);
-  const before = plan.before ? await readScreen(deps, exec, BEFORE_SETTLE_MS) : null;
+  const state: CallState = {
+    spec,
+    deps,
+    exec,
+    upstream,
+    upstreamArgs,
+    target: expectedText(upstream, upstreamArgs),
+    mayPaste: mayTriggerPaste(spec.name, args),
+  };
 
-  let result;
+  const plan = surfacePlan(spec, args, deps);
+  let note: string | undefined;
+  let before: ScreenRead | null = null;
+  if (plan.before) {
+    const detail = await readScreenDetail(deps, exec, BEFORE_SETTLE_MS, state.mayPaste);
+    before = detail?.read ?? null;
+    // A prompt left over from an earlier paste covers the app. Answer it first,
+    // or this action lands on the alert instead of on the app.
+    const prompt = detail === null ? undefined : findPastePrompt(detail.text);
+    if (prompt !== undefined && state.mayPaste && deps.pasteConsent === 'auto') {
+      if (await answerPastePrompt(prompt, state)) {
+        const settled = await pollAfterConsent(state, false);
+        before = settled?.read ?? before;
+        note = joinSections(
+          note,
+          'The iPhone was already showing a paste-permission prompt; this call tapped the allow button before acting.',
+        );
+      }
+    }
+  }
+
+  let result: McpCallResult;
   try {
-    result = await deps.engine.call(upstream, upstreamArgs, {
-      signal: exec.signal,
-      timeoutMs: spec.timeoutMs,
-    });
+    result = await callUpstream(state);
   } catch (error) {
     throw toModelError(error);
   }
 
-  const payload = readResult(result);
-  if (result.isError) {
-    const text = payload.text || `${upstream} reported a failure.`;
-    const hint = hintFor(text);
-    throw toModelError(new EngineError('upstream', text, hint === undefined ? {} : { hint }));
+  let retried = false;
+  while (result.isError) {
+    const recovery = await recover(state, result, retried, before);
+    if (recovery.kind === 'success') {
+      return {
+        text: joinSections(
+          recovery.note,
+          formatSurface({
+            before,
+            after: recovery.after,
+            screenChars: deps.screenChars,
+            deltaMax: deps.deltaMax,
+          }),
+        ),
+      };
+    }
+    if (recovery.kind === 'retry') {
+      retried = true;
+      note = joinSections(note, recovery.note);
+      try {
+        result = await callUpstream(state);
+      } catch (error) {
+        throw toModelError(error);
+      }
+      continue;
+    }
+    throw toModelError(recovery.error);
   }
 
+  const payload = readResult(result);
   deps.targets.record(upstream, upstreamArgs, payload.text, deps.engine.snapshot());
 
-  const after = plan.after
-    ? await confirmAfter(before, await readScreen(deps, exec, AFTER_SETTLE_MS), deps, exec)
-    : null;
+  let after: ScreenRead | null = null;
+  if (plan.after) {
+    const detail = await readScreenDetail(deps, exec, AFTER_SETTLE_MS, state.mayPaste);
+    const prompt = detail === null ? undefined : findPastePrompt(detail.text);
+    // Cmd+V is delivered as a keystroke, so the call succeeds even while iOS
+    // holds the paste behind its prompt. Answer it, then read the result again.
+    if (prompt !== undefined && state.mayPaste && deps.pasteConsent === 'auto') {
+      if (await answerPastePrompt(prompt, state)) {
+        const settled = await pollAfterConsent(state, state.target !== undefined);
+        note = joinSections(note, CONSENT_LANDED);
+        after = settled?.read ?? detail?.read ?? null;
+      } else {
+        after = detail?.read ?? null;
+        note = joinSections(note, consentUnanswered(prompt));
+      }
+    } else {
+      after = detail?.read ?? null;
+    }
+    after = await confirmAfter(before, after, deps, exec);
+  } else if (state.mayPaste && deps.pasteConsent === 'auto') {
+    // `surface: none` still gets one look, because a held paste would otherwise
+    // read as a success. The note reports it; the surface block stays off.
+    const detail = await readScreenDetail(deps, exec, AFTER_SETTLE_MS, true);
+    const prompt = detail === null ? undefined : findPastePrompt(detail.text);
+    if (prompt !== undefined) {
+      note = joinSections(
+        note,
+        (await answerPastePrompt(prompt, state)) ? CONSENT_LANDED : consentUnanswered(prompt),
+      );
+    }
+  }
+
   const surface = plan.after
     ? formatSurface({ before, after, screenChars: deps.screenChars, deltaMax: deps.deltaMax })
     : '';
@@ -197,6 +329,7 @@ async function runSpec(
   return {
     text: joinSections(
       boundText(payload.text),
+      note,
       engineNote(spec, deps),
       targetNote(spec, deps),
       surface,
@@ -204,6 +337,219 @@ async function runSpec(
     ),
     ...(imageRef === undefined ? {} : { image: imageRef }),
   };
+}
+
+/** The text a call is supposed to put on the phone, for paste verification. */
+function expectedText(upstream: string, args: Record<string, unknown>): string | undefined {
+  if (upstream !== 'type_text') return undefined;
+  const text = args['text'];
+  return typeof text === 'string' && text.trim() !== '' ? text : undefined;
+}
+
+function callUpstream(state: CallState): Promise<McpCallResult> {
+  return state.deps.engine.call(state.upstream, state.upstreamArgs, {
+    signal: state.exec.signal,
+    timeoutMs: state.spec.timeoutMs,
+  });
+}
+
+/**
+ * Decide what a failed call means, answering the iPhone's paste-permission
+ * prompt when that is what stopped it.
+ *
+ * The engine reports a blocked paste as "characters were pasted with Cmd+V but
+ * were not seen on screen" and blames Universal Clipboard/Handoff. The real
+ * blocker is often the system alert, so the failure path reads the screen —
+ * the evidence the old code threw away — and answers the alert before deciding.
+ */
+async function recover(
+  state: CallState,
+  result: McpCallResult,
+  retried: boolean,
+  before: ScreenRead | null,
+): Promise<Recovery> {
+  const payload = readResult(result);
+  const text = payload.text || `${state.upstream} reported a failure.`;
+  const hint = hintFor(text);
+  const detail = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS, state.mayPaste);
+  const prompt = detail === null ? undefined : findPastePrompt(detail.text);
+
+  if (prompt !== undefined && state.mayPaste && state.deps.pasteConsent === 'auto') {
+    if (await answerPastePrompt(prompt, state)) {
+      const settled = await pollAfterConsent(state, state.target !== undefined);
+      const after = settled?.read ?? null;
+      const stillShowing = settled !== null && findPastePrompt(settled.text) !== undefined;
+      if (!stillShowing && after !== null) {
+        // A run stopped on the step that pasted. Its earlier steps already
+        // happened, so it is reported rather than replayed.
+        if (state.upstream === 'run_steps') {
+          return {
+            kind: 'fail',
+            error: failureError({ text, hint, before, after, note: RUN_STOPPED, deps: state.deps }),
+          };
+        }
+        const evidence = consentEvidence(state, before, after);
+        if (evidence === 'full') return { kind: 'success', note: CONSENT_LANDED, after };
+        if (evidence === 'partial') return { kind: 'success', note: CONSENT_PARTIAL, after };
+        if (evidence === 'unknown') return { kind: 'success', note: CONSENT_UNVERIFIED, after };
+        if (state.target !== undefined && isPictographic(state.target)) {
+          return { kind: 'success', note: CONSENT_UNVERIFIABLE, after };
+        }
+        // Typing can be replayed once: nothing landed, so nothing duplicates.
+        if (state.upstream === 'type_text' && !retried) {
+          return { kind: 'retry', note: CONSENT_LANDED };
+        }
+      }
+      return {
+        kind: 'fail',
+        error: failureError({
+          text,
+          hint,
+          before,
+          after,
+          note: stillShowing ? consentUnanswered(prompt) : CONSENT_UNSEEN,
+          deps: state.deps,
+        }),
+      };
+    }
+  }
+
+  const after = detail?.read ?? null;
+  const seen =
+    state.target !== undefined && after !== null && after.status === 'ok'
+      ? textAppears(state.target, after.elements)
+      : 'none';
+
+  // The engine confirms a paste by OCR, and its own read can miss text that did
+  // land. A screen that shows the text is better evidence than its verdict.
+  if (seen === 'full') return { kind: 'success', note: PASTE_SEEN, after };
+
+  // No prompt and nothing on screen: the paste itself did not land. Retry typing
+  // once, but only when the screen shows no change at all, so the retry cannot
+  // duplicate text that arrived somewhere OCR does not read.
+  if (
+    prompt === undefined &&
+    !retried &&
+    state.upstream === 'type_text' &&
+    state.target !== undefined &&
+    !isPictographic(state.target) &&
+    seen === 'none' &&
+    before !== null &&
+    before.status === 'ok' &&
+    after !== null &&
+    after.status === 'ok' &&
+    !diffScreen(before.elements, after.elements, state.deps.deltaMax).changed
+  ) {
+    return { kind: 'retry', note: PASTE_RETRY };
+  }
+
+  return {
+    kind: 'fail',
+    error: failureError({
+      text,
+      hint,
+      before,
+      after,
+      note:
+        prompt !== undefined
+          ? consentUnanswered(prompt)
+          : seen === 'partial'
+            ? PASTE_PARTIAL_SEEN
+            : undefined,
+      deps: state.deps,
+    }),
+  };
+}
+
+/**
+ * How much evidence the screen now holds that the call did what it should.
+ *
+ * `unknown` is a real answer: a call with no target text and no before-read
+ * (a launch, in `surface: after` mode) leaves nothing to compare, and claiming
+ * either success or failure there would be a guess.
+ */
+function consentEvidence(
+  state: CallState,
+  before: ScreenRead | null,
+  after: ScreenRead,
+): TextPresence | 'unknown' {
+  if (state.target !== undefined) return textAppears(state.target, after.elements);
+  if (before === null || before.status !== 'ok') return 'unknown';
+  // Without a known target, a *new* element is the only evidence; the alert
+  // disappearing is a removal, which proves nothing about the action.
+  return diffScreen(before.elements, after.elements, state.deps.deltaMax).added.length > 0
+    ? 'full'
+    : 'none';
+}
+
+/** Answer the prompt: by its label first, then by the point the listing carried. */
+async function answerPastePrompt(prompt: PastePrompt, state: CallState): Promise<boolean> {
+  const forms: Record<string, unknown>[] = [{ text: prompt.allow }];
+  if (prompt.point !== undefined) forms.push({ x: prompt.point.x, y: prompt.point.y });
+  for (const args of forms) {
+    try {
+      const result = await state.deps.engine.call(TAP_TOOL, args, {
+        signal: state.exec.signal,
+        timeoutMs: TAP_TIMEOUT_MS,
+      });
+      if (result.isError !== true) return true;
+    } catch {
+      // Fall through to the next form; a failed tap is reported, never retried
+      // forever, because the alert is still there for the model to see.
+    }
+  }
+  return false;
+}
+
+/**
+ * Re-read until the prompt is gone (and, when the target text is known, until
+ * it shows). The paste draws after the alert is dismissed, so one read is too
+ * early; the loop is bounded so a stuck phone cannot hang the call.
+ */
+async function pollAfterConsent(
+  state: CallState,
+  waitForText: boolean,
+): Promise<ScreenDetail | null> {
+  let detail: ScreenDetail | null = null;
+  for (let attempt = 0; attempt < CONSENT_POLL_ATTEMPTS; attempt += 1) {
+    detail = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS, true);
+    if (detail !== null && findPastePrompt(detail.text) === undefined) {
+      if (!waitForText || state.target === undefined) return detail;
+      if (textAppears(state.target, detail.read.elements) !== 'none') return detail;
+      if (attempt === CONSENT_POLL_ATTEMPTS - 1) return detail;
+    }
+    await delay(CONSENT_POLL_DELAY_MS, state.exec);
+  }
+  return detail;
+}
+
+/**
+ * The error a failed action throws: the upstream text, what the recovery path
+ * learned, and the screen it saw.
+ *
+ * A failure used to carry no screen at all, which left the model guessing — and
+ * it guessed "this phone cannot paste CJK". The surface block is the evidence
+ * that makes the next decision possible.
+ */
+function failureError(input: {
+  readonly text: string;
+  readonly hint: string | undefined;
+  readonly before: ScreenRead | null;
+  readonly after: ScreenRead | null;
+  readonly note: string | undefined;
+  readonly deps: ToolDeps;
+}): EngineError {
+  const surface = formatSurface({
+    before: input.before,
+    after: input.after,
+    screenChars: input.deps.screenChars,
+    deltaMax: input.deps.deltaMax,
+  });
+  return new EngineError(
+    'upstream',
+    joinSections(input.text, input.note, surface),
+    input.hint === undefined ? {} : { hint: input.hint },
+  );
 }
 
 type SurfacePlan = { readonly before: boolean; readonly after: boolean };
@@ -233,13 +579,32 @@ async function readScreen(
   exec: ToolRunContext,
   settleMs: number,
 ): Promise<ScreenRead | null> {
+  const detail = await readScreenDetail(deps, exec, settleMs);
+  return detail?.read ?? null;
+}
+
+/**
+ * Read the screen and keep the raw listing.
+ *
+ * Prompt detection needs the listing itself, and its coordinate form: answering
+ * the paste alert falls back to a tap point when the engine cannot match the
+ * button's text. `withPoints` asks for that form; it is only requested for
+ * calls that could put pasteboard content on the phone.
+ */
+async function readScreenDetail(
+  deps: ToolDeps,
+  exec: ToolRunContext,
+  settleMs: number,
+  withPoints = false,
+): Promise<ScreenDetail | null> {
   try {
     const result = await deps.engine.call(
       SCREEN_TOOL,
-      { omit_screenshot: true, text_only: true, settle_ms: settleMs },
+      { omit_screenshot: true, text_only: !withPoints, settle_ms: settleMs },
       { signal: exec.signal, timeoutMs: SCREEN_TIMEOUT_MS },
     );
-    return classifyScreen(readResult(result).text, result.isError === true);
+    const text = readResult(result).text;
+    return { text, read: classifyScreen(text, result.isError === true) };
   } catch {
     // A failed read degrades the surface block, never the action's own result.
     return null;

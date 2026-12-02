@@ -76,6 +76,11 @@ export function hintFor(text: string): string | undefined {
   if (/permissions\.json|not enabled in the allow list/i.test(text)) {
     return 'The installed mirroir-mcp hides that tool. Add it to `allow` in ~/.mirroir-mcp/permissions.json, or use an iphone_* tool that is already allowed.';
   }
+  if (
+    /pasted with cmd\+v|cmd\+v paste failed|could not read the screen before pasting/i.test(value)
+  ) {
+    return 'The paste did not reach the field. Two causes cover it: the phone had not received the Mac clipboard yet (retry once — a second attempt usually lands), or iOS is showing its paste-permission prompt ("Allow Paste" / "允许粘贴"), which blocks the paste until it is answered. Read the screen: with the prompt showing, tap its allow button (never the deny one); with no prompt, retry once. If it keeps failing, check Handoff on both devices (Bluetooth, Wi-Fi, same iCloud account).';
+  }
   if (/unknown tool/i.test(value)) {
     return 'That upstream tool does not exist in this mirroir version. Call `iphone_status` with `deep: true`, or use a name listed by the installed engine.';
   }

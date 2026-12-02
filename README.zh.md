@@ -124,6 +124,7 @@ iphone_screenshot()
 | `deltaMax`       | `8`         | 新增/消失条目的条数上限                            |
 | `approvals`      | `sensitive` | `sensitive` / `all` / `none`                       |
 | `advancedTools`  | `false`     | 加上那九个高级工具                                 |
+| `pasteConsent`   | `auto`      | 是否自动应答 iOS 的「允许粘贴」：`auto` / `off`    |
 | `timeoutMs`      | `120000`    | 单次引擎调用                                       |
 | `startTimeoutMs` | `20000`     | 握手                                               |
 | `maxRestarts`    | `3`         | 每分钟重启次数上限，超过就放弃                     |
@@ -193,6 +194,20 @@ iphone_screenshot()
 
 `mirroir` MCP 那一行和本插件都会拉起引擎，两个客户端操作同一台手机会互相抢焦点。面板检测到时会警告。去
 `cordis.patch.yml` 里把 MCP 那行关掉。
+
+</details>
+
+<details>
+<summary>手机上弹出「允许粘贴」，字却打不进去</summary>
+
+从 Mac 往 iPhone 应用里粘贴是跨设备行为，iOS 会盖一层系统弹窗（`「聚焦」想从「Cyberbolt」粘贴` /
+`"App" would like to paste from "Mac"`），不回答就什么也贴不进去。引擎用 Cmd+V 粘贴、靠 OCR 回读确认，
+所以未应答的弹窗看起来就是「粘贴失败」，而它给出的解释会怪到通用剪贴板头上。
+
+插件自己会应答这个弹窗：读屏 → 点允许按钮（先按文字，失败再按坐标）→ 再读屏 → 才判断粘贴是否落地。
+剪贴板刚写入时第一次粘贴也可能没到手机，所以打字调用发现屏上什么都没变会自己重试一次；只要屏幕上出现了
+文字，就以屏幕为准，不采信引擎的失败判断。把 `pasteConsent` 设为 `'off'` 可以让它不动手，此时失败信息会
+带上屏幕内容并指明该点哪个按钮。想彻底不再弹：iPhone 设置 → 应用 → 该应用 → 从其他 App 粘贴 → 允许。
 
 </details>
 

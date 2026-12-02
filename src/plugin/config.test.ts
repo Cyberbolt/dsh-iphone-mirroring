@@ -54,10 +54,17 @@ describe('resolveConfig', () => {
     expect(resolved({ bin: '  /opt/mirroir-mcp ' }).bin).toBe('/opt/mirroir-mcp');
   });
 
+  it('answers the paste prompt by default and can be told not to', () => {
+    expect(resolved({}).pasteConsent).toBe('auto');
+    expect(resolved({ pasteConsent: 'off' }).pasteConsent).toBe('off');
+    expect(() => resolved({ pasteConsent: 'ask' })).toThrow(/pasteConsent.*auto \| off/);
+  });
+
   it('describes itself for the panel without undefined values', () => {
     const described = describeConfig(resolved({}));
     expect(described['bin']).toBeUndefined();
     expect(described['surface']).toBe('delta');
+    expect(described['pasteConsent']).toBe('auto');
     for (const value of Object.values(described)) {
       expect(value).not.toBeUndefined();
     }

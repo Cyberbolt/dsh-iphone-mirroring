@@ -8,6 +8,7 @@ DSH 宿主
    ├─ 工具（15 个，+9 个高级）          src/tools/specs.ts → build.ts
    ├─ 审批守卫                          src/plugin/approvals.ts   （tools/pre-execute）
    ├─ 目标守卫                          src/tools/target.ts
+   ├─ 「允许粘贴」弹窗处理              src/tools/consent.ts
    ├─ 技能 `iphone-mirroring`          src/plugin/skill-manual.ts
    ├─ 面板路由 + doctor                 src/plugin/panel.ts · doctor.ts
    └─ Engine                            src/engine/engine.ts

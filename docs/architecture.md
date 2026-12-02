@@ -9,6 +9,7 @@ DSH host
    ├─ tools (15, +9 advanced)             src/tools/specs.ts → build.ts
    ├─ approval guard                      src/plugin/approvals.ts   (tools/pre-execute)
    ├─ target guard                        src/tools/target.ts
+   ├─ paste-permission prompt handling    src/tools/consent.ts
    ├─ skill `iphone-mirroring`            src/plugin/skill-manual.ts
    ├─ panel route + doctor                src/plugin/panel.ts · doctor.ts
    └─ Engine                              src/engine/engine.ts

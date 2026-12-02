@@ -31,6 +31,35 @@ export function normalizeElement(text: string, limit = 60): string {
   return clean.length > limit ? `${clean.slice(0, limit - 1)}…` : clean;
 }
 
+/** One screen element: its text and, when the listing carried them, its tap point. */
+export interface ScreenElement {
+  readonly text: string;
+  readonly x?: number;
+  readonly y?: number;
+}
+
+/**
+ * Extract screen elements in screen order, keeping the tap point when the
+ * listing has one. The point matters to callers that must *act* on an element
+ * they did not choose themselves — the paste-permission prompt is answered by
+ * text first and by coordinate second, and `text_only` listings have no point.
+ */
+export function parseElements(text: string): ScreenElement[] {
+  const seen = new Set<string>();
+  const elements: ScreenElement[] = [];
+  for (const raw of text.split('\n')) {
+    const match = ELEMENT_RE.exec(raw.trim());
+    if (match === null) continue;
+    const value = normalizeElement(match[1] ?? '');
+    if (value === '' || seen.has(value)) continue;
+    seen.add(value);
+    const x = match[2] === undefined ? undefined : Number(match[2]);
+    const y = match[3] === undefined ? undefined : Number(match[3]);
+    elements.push(x === undefined || y === undefined ? { text: value } : { text: value, x, y });
+  }
+  return elements;
+}
+
 /**
  * Extract distinct element texts from a screen listing, in screen order.
  * Anything that is not a listing line (a status line, an error, a header) is
@@ -38,17 +67,7 @@ export function normalizeElement(text: string, limit = 60): string {
  * status has to be classified separately, see `classifyScreen`.
  */
 export function parseScreen(text: string): string[] {
-  const seen = new Set<string>();
-  const elements: string[] = [];
-  for (const raw of text.split('\n')) {
-    const match = ELEMENT_RE.exec(raw.trim());
-    if (match === null) continue;
-    const value = normalizeElement(match[1] ?? '');
-    if (value === '' || seen.has(value)) continue;
-    seen.add(value);
-    elements.push(value);
-  }
-  return elements;
+  return parseElements(text).map((element) => element.text);
 }
 
 /**

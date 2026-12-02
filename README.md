@@ -128,6 +128,7 @@ The row inserts with default configuration. Override any key under the same `id`
 | `deltaMax`       | `8`         | cap for added/removed entries                                                  |
 | `approvals`      | `sensitive` | `sensitive` / `all` / `none`                                                   |
 | `advancedTools`  | `false`     | add the nine advanced tools                                                    |
+| `pasteConsent`   | `auto`      | answer the iPhone's paste-permission prompt: `auto` / `off`                    |
 | `timeoutMs`      | `120000`    | one engine call                                                                |
 | `startTimeoutMs` | `20000`     | handshake                                                                      |
 | `maxRestarts`    | `3`         | restarts per minute before the engine stops trying                             |
@@ -203,6 +204,24 @@ screenshot.
 
 The `mirroir` MCP row and this plugin both spawn an engine, and two clients on one phone fight over
 focus. The panel warns when it sees one. Turn the MCP row off in `cordis.patch.yml`.
+
+</details>
+
+<details>
+<summary>The phone shows "Allow Paste" and nothing gets typed</summary>
+
+Pasting from the Mac into an iOS app crosses device boundaries, so iOS covers the app with a system
+alert (`"App" wants to paste from "Mac"` / `「App」想从「Mac」粘贴`) and blocks the paste until it is
+answered. The engine pastes with Cmd+V and verifies by OCR, so an unanswered alert looks exactly like a
+failed paste, and its error blames Universal Clipboard.
+
+The plugin answers that alert itself: it reads the screen, taps the allow button (by its label, then by
+its point), re-reads the screen, and only then decides whether the paste landed. The first paste after a
+clipboard write can also miss while the phone catches up, so a typing call that sees nothing on screen
+retries once, and a screen that shows the text wins over the engine's verdict. Set
+`pasteConsent: 'off'` to keep it from tapping; the failure then carries the screen and names the button
+to press. To stop the alert for good, allow pastes per app: iPhone Settings → Apps → _the app_ →
+Paste from Other Apps → Allow.
 
 </details>
 

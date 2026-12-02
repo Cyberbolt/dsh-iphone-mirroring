@@ -31,6 +31,11 @@ const TEXT = (value: string): McpCallResult => ({
   isError: false,
 });
 
+const ERROR = (value: string): McpCallResult => ({
+  content: [{ type: 'text', text: value }],
+  isError: true,
+});
+
 const READY: EngineSnapshot = {
   state: 'ready',
   generation: 1,
@@ -73,6 +78,7 @@ function deps(engine: Engine, overrides: Partial<ToolDeps> = {}): ToolDeps {
     screenChars: 400,
     deltaMax: 8,
     advancedTools: false,
+    pasteConsent: 'auto',
     logger,
     ...overrides,
   };
@@ -767,5 +773,216 @@ describe('targets', () => {
     const target = toolOf(definitions, 'iphone_target');
     await target.execute({ action: 'switch', target: 'iphone' }, { signal: SIGNAL });
     await expect(tap.execute({ text: 'a' }, { signal: SIGNAL })).resolves.toBeDefined();
+  });
+});
+
+describe('paste-permission prompt', () => {
+  /** The engine's failure text when iOS holds a paste behind its alert. */
+  const PASTE_ERROR =
+    '6 character(s) pasted with Cmd+V were not seen on screen. The clipboard path needs Universal Clipboard (Handoff on the Mac and the iPhone, Bluetooth and Wi-Fi on, same iCloud account).';
+
+  interface Step {
+    readonly name: string;
+    readonly result: McpCallResult;
+  }
+
+  /** An engine that answers an exact call script, so a missing step fails loudly. */
+  function scripted(steps: readonly Step[]): Stub {
+    let index = 0;
+    return stubEngine((name) => {
+      const step = steps[index];
+      if (step === undefined || step.name !== name) {
+        throw new Error(`engine call #${index + 1} was ${name}; expected ${step?.name ?? 'none'}`);
+      }
+      index += 1;
+      return step.result;
+    });
+  }
+
+  const PROMPT = surfaceListing([
+    '“聚焦”想从“Cyberbolt”粘贴',
+    '你允许这样做吗？',
+    '允许粘贴',
+    '不允许粘贴',
+  ]);
+  const SEARCH = surfaceListing(['搜索']);
+  const PASTED = surfaceListing(['搜索', '淘宝']);
+
+  it('answers the prompt and reports the paste that landed', async () => {
+    const { engine, calls } = scripted([
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'type_text', result: ERROR(PASTE_ERROR) },
+      { name: 'describe_screen', result: TEXT(PROMPT) },
+      { name: 'tap', result: TEXT('Tapped 允许粘贴') },
+      { name: 'describe_screen', result: TEXT(PASTED) },
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_type');
+    const value = (await definition.execute({ text: '淘宝' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('paste landed');
+    expect(value.text).toContain('<surface>');
+    expect(calls.map((call) => call.name)).toEqual([
+      'describe_screen',
+      'type_text',
+      'describe_screen',
+      'tap',
+      'describe_screen',
+    ]);
+    expect(calls[3]?.args).toEqual({ text: '允许粘贴' });
+  });
+
+  it('retries typing once when the answered paste still did not land', async () => {
+    const { engine, calls } = scripted([
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'type_text', result: ERROR(PASTE_ERROR) },
+      { name: 'describe_screen', result: TEXT(PROMPT) },
+      { name: 'tap', result: TEXT('Tapped 允许粘贴') },
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'type_text', result: ERROR(PASTE_ERROR) },
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_type');
+    const error = await definition.execute({ text: '淘宝' }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeInstanceOf(EngineError);
+    expect((error as EngineError).message).toContain('were not seen on screen');
+    expect((error as EngineError).message).toContain('<surface>');
+    expect(calls.filter((call) => call.name === 'type_text')).toHaveLength(2);
+  });
+
+  it('leaves the prompt alone when consent is off, and reports it', async () => {
+    const { engine, calls } = scripted([
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'type_text', result: ERROR(PASTE_ERROR) },
+      { name: 'describe_screen', result: TEXT(PROMPT) },
+    ]);
+    const definition = toolOf(
+      buildToolDefinitions(deps(engine, { pasteConsent: 'off' })),
+      'iphone_type',
+    );
+    const error = await definition.execute({ text: '淘宝' }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).toContain('paste-permission prompt');
+    expect((error as EngineError).message).toContain('<surface>');
+    expect((error as EngineError).message).toContain('Allow Paste');
+    expect(calls.some((call) => call.name === 'tap')).toBe(false);
+  });
+
+  it('never replays a run that stopped on its paste step', async () => {
+    const { engine, calls } = scripted([
+      { name: 'run_steps', result: ERROR('The run stopped at step 2 (type: 淘宝).') },
+      { name: 'describe_screen', result: TEXT(PROMPT) },
+      { name: 'tap', result: TEXT('Tapped 允许粘贴') },
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_run');
+    const error = await definition
+      .execute({ steps: ['tap: 搜索', 'type: 淘宝'] }, { signal: SIGNAL })
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+    expect((error as EngineError).message).toContain('instead of replaying');
+    expect(calls.filter((call) => call.name === 'run_steps')).toHaveLength(1);
+  });
+
+  it('answers a prompt that Cmd+V left behind on an otherwise successful call', async () => {
+    const { engine, calls } = scripted([
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'press_key', result: TEXT('Pressed command+v') },
+      { name: 'describe_screen', result: TEXT(PROMPT) },
+      { name: 'tap', result: TEXT('Tapped 允许粘贴') },
+      { name: 'describe_screen', result: TEXT(PASTED) },
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_key');
+    const value = (await definition.execute(
+      { key: 'v', modifiers: ['command'] },
+      { signal: SIGNAL },
+    )) as { text: string };
+    expect(value.text).toContain('paste landed');
+    expect(calls.some((call) => call.name === 'tap')).toBe(true);
+  });
+
+  it('does not mistake a clipboard copy failure for a blocked paste', async () => {
+    const { engine } = scripted([
+      {
+        name: 'read_clipboard',
+        result: ERROR('Universal Clipboard needs Handoff on both devices.'),
+      },
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_clipboard');
+    const error = await definition.execute({}, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).not.toContain('Allow Paste');
+  });
+
+  it('believes the screen over the engine when the paste is actually there', async () => {
+    const { engine, calls } = scripted([
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'type_text', result: ERROR(PASTE_ERROR) },
+      { name: 'describe_screen', result: TEXT(PASTED) },
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_type');
+    const value = (await definition.execute({ text: '淘宝' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('screen shows the text');
+    expect(calls.filter((call) => call.name === 'type_text')).toHaveLength(1);
+  });
+
+  it('retries typing once when the paste missed and the screen did not move', async () => {
+    const { engine, calls } = scripted([
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'type_text', result: ERROR(PASTE_ERROR) },
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'type_text', result: TEXT('Typed 2 characters') },
+      { name: 'describe_screen', result: TEXT(PASTED) },
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_type');
+    const value = (await definition.execute({ text: '淘宝' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('retried the typing');
+    expect(calls.filter((call) => call.name === 'type_text')).toHaveLength(2);
+  });
+
+  it('does not retry when the field already holds part of the text', async () => {
+    const { engine, calls } = scripted([
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'type_text', result: ERROR(PASTE_ERROR) },
+      { name: 'describe_screen', result: TEXT(surfaceListing(['搜索', '淘宝'])) },
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_type');
+    const error = await definition.execute({ text: '淘宝网' }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).toContain('shows part of the text');
+    expect(calls.filter((call) => call.name === 'type_text')).toHaveLength(1);
+  });
+
+  it('carries the screen on a plain failure, so the model is not guessing', async () => {
+    const { engine } = scripted([
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+      { name: 'tap', result: ERROR('No element matched "Wi-Fi".') },
+      { name: 'describe_screen', result: TEXT(SEARCH) },
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const error = await definition.execute({ text: 'Wi-Fi' }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).toContain('<surface>');
+    expect((error as EngineError).message).toContain('Nothing on screen matched');
   });
 });

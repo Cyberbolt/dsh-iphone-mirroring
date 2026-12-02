@@ -134,8 +134,9 @@ describe('tool surface', () => {
       );
     // Upstream 0.53: 45 tools, 46,018 chars (≈11.5k tokens). These budgets leave
     // headroom without giving the saving back. Measured on 2026-12-01 with the
-    // orientation, at/settle_ms and cursor_mode parameters in place: 11,466 (en
-    // core), 9,563 (zh core), 5,783 (en advanced).
+    // orientation, at/settle_ms and cursor_mode parameters in place, and again
+    // after the paste-permission wording: 11,537 (en core), 9,584 (zh core),
+    // 5,783 (en advanced).
     expect(payload(selectSpecs(false), 'en')).toBeLessThanOrEqual(11_600);
     expect(payload(selectSpecs(false), 'zh')).toBeLessThanOrEqual(9_700);
     expect(

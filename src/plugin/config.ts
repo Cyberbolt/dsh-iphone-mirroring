@@ -9,6 +9,12 @@
 export type ConfigLanguage = 'en' | 'zh';
 export type ConfigSurface = 'delta' | 'after' | 'none';
 export type ConfigApprovals = 'sensitive' | 'all' | 'none';
+/**
+ * Whether the plugin answers the iPhone's paste-permission prompt itself.
+ * `auto` taps the alert's allow button; `off` leaves the alert alone and
+ * reports it, so the model or the user can answer it.
+ */
+export type ConfigPasteConsent = 'auto' | 'off';
 
 export interface PluginConfig {
   /** Absolute path or command name of mirroir-mcp. */
@@ -19,6 +25,7 @@ export interface PluginConfig {
   readonly deltaMax: number;
   readonly approvals: ConfigApprovals;
   readonly advancedTools: boolean;
+  readonly pasteConsent: ConfigPasteConsent;
   readonly timeoutMs: number;
   readonly startTimeoutMs: number;
   readonly maxRestarts: number;
@@ -32,6 +39,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   deltaMax: 8,
   approvals: 'sensitive',
   advancedTools: false,
+  pasteConsent: 'auto',
   timeoutMs: 120_000,
   startTimeoutMs: 20_000,
   maxRestarts: 3,
@@ -45,6 +53,7 @@ const KEYS = [
   'deltaMax',
   'approvals',
   'advancedTools',
+  'pasteConsent',
   'timeoutMs',
   'startTimeoutMs',
   'maxRestarts',
@@ -125,6 +134,9 @@ export function resolveConfig(raw: unknown, warn: (message: string) => void): Pl
       DEFAULT_CONFIG.approvals,
     advancedTools:
       booleanValue(input['advancedTools'], 'advancedTools') ?? DEFAULT_CONFIG.advancedTools,
+    pasteConsent:
+      enumValue(input['pasteConsent'], ['auto', 'off'] as const, 'pasteConsent') ??
+      DEFAULT_CONFIG.pasteConsent,
     timeoutMs:
       numberValue(input['timeoutMs'], 'timeoutMs', 1000, 600_000, true) ?? DEFAULT_CONFIG.timeoutMs,
     startTimeoutMs:
@@ -145,6 +157,7 @@ export function describeConfig(config: PluginConfig): Record<string, string | nu
     deltaMax: config.deltaMax,
     approvals: config.approvals,
     advancedTools: config.advancedTools,
+    pasteConsent: config.pasteConsent,
     timeoutMs: config.timeoutMs,
     startTimeoutMs: config.startTimeoutMs,
     maxRestarts: config.maxRestarts,

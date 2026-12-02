@@ -343,8 +343,8 @@ const CORE: readonly ToolSpec[] = [
     surface: 'delta',
     timeoutMs: 90_000,
     describe: {
-      en: 'Type into the focused field: tap the field first. `clear: true` empties it. iOS may autocorrect and capitalize, and the reply says when the screen does not show what was typed. CJK and emoji paste through Universal Clipboard.',
-      zh: '往已聚焦的输入框输入：先点输入框。`clear: true` 先清空。iOS 会纠错、会首字母大写；屏上文字和输入不一致时回包会说明。中日韩文字与 emoji 走通用剪贴板。',
+      en: 'Type into the focused field: tap the field first. `clear: true` empties it. iOS may autocorrect and capitalize, and the reply says when the screen does not show what was typed. CJK and emoji paste through Universal Clipboard, which makes iOS ask permission; the plugin answers that prompt itself.',
+      zh: '往已聚焦的输入框输入：先点输入框。`clear: true` 先清空。iOS 会纠错、会首字母大写；屏上文字和输入不一致时回包会说明。中日韩文字与 emoji 走通用剪贴板，iOS 会弹「允许粘贴」，插件会自动应答。',
     },
     params: {
       text: pTextRequired('The text to type.'),
