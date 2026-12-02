@@ -318,7 +318,11 @@ Three of them are retried rather than described, because the retry is the same a
   The bar is found where it is drawn — in the bottom band of the screen, carrying the page's host
   ("opencode.ai") or the start page's placeholder — because Cmd+L does not reach it: measured on an
   iOS 26 mirroring session, Cmd+L answered "pressed command+l" and changed nothing, with no keyboard
-  and no layout shift, and every character typed afterwards went nowhere.
+  and no layout shift, and every character typed afterwards went nowhere. A browser already in front
+  is used as it stands, since its address bar is the next tap's target anyway: measured, with Safari
+  open on a page, the label search found no "Safari" (the page was drawn instead) and Spotlight's
+  route came back empty, so the call answered with advice rather than typing the URL into the browser
+  it was looking at.
   The label is matched as a *prefix* and the **topmost** one wins: a measured Spotlight screen for
   "Safari" held the app as "Safari浏览器" at y=189, a Siri suggestion "Safari" at y=268 and two App
   Store rows below it ("App-Safari浏览器"). An exact-name match chose the suggestion, and the call

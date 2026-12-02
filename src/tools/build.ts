@@ -1142,7 +1142,15 @@ async function openUrlByHand(
   detail: ScreenDetail,
   before: ScreenRead | null,
 ): Promise<{ readonly read: ScreenRead; readonly verified: boolean } | null> {
-  const front = await bringBrowserToFront(state, detail, before);
+  const size = await windowSize(state);
+  // A browser already in front needs no launch: its address bar is the next tap's
+  // target, and it is drawn in the same bottom band. Measured: with Safari open on
+  // a page, the label search found no "Safari" (the page was drawn instead) and
+  // Spotlight's route came back empty, so the call answered with advice instead of
+  // typing the URL into the browser that was already there.
+  const front = browserInFront(detail, size?.height)
+    ? detail.read
+    : await bringBrowserToFront(state, detail, before);
   if (front === null) return null;
   // The address bar is tapped, not reached with Cmd+L: measured on an iOS 26
   // mirroring session, Cmd+L reported "pressed" and changed nothing at all — no
@@ -1192,6 +1200,25 @@ function showsHost(read: ScreenRead, url: string): boolean {
   const tail = host.split('.').slice(-2).join('.');
   if (tail === '') return false;
   return read.elements.some((element) => element.toLowerCase().includes(tail));
+}
+
+/**
+ * Whether the screen already belongs to a browser.
+ *
+ * The page's host in the bottom band is the test, not "anything address-like": a
+ * chat app draws `搜索` in that band too, and typing a URL into a search field
+ * would be worse than failing. A browser on its start page carries a placeholder
+ * rather than a host, so that case still goes the launch route.
+ */
+function browserInFront(detail: ScreenDetail, height: number | undefined): boolean {
+  if (height === undefined || detail.read.status !== 'ok') return false;
+  const band = Math.round(height * 0.85);
+  return parseElements(detail.text).some(
+    (element) =>
+      element.y !== undefined &&
+      element.y >= band &&
+      /\b[a-z0-9-]+(\.[a-z0-9-]+)+(\/\S*)?\b/i.test(element.text),
+  );
 }
 
 /**

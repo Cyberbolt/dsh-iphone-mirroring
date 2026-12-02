@@ -1775,6 +1775,23 @@ describe('a URL the engine could not open', () => {
     expect(value.text).toContain('维基百科');
   });
 
+  it('uses the browser already in front instead of asking Spotlight for it', async () => {
+    // Measured: with Safari open on a page, the label search found no "Safari" and
+    // Spotlight's route came back empty, so the call answered with advice instead
+    // of typing the URL into the browser that was already there.
+    const { engine, calls } = screens([SAFARI, SAFARI, SAFARI, PAGE, PAGE]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ url: URL }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(calls.find((call) => call.name === 'spotlight')).toBeUndefined();
+    expect(calls.filter((call) => call.name === 'tap').map((call) => call.args)).toEqual([
+      { x: 174, y: 713 },
+    ]);
+    expect(value.text).toContain('opened Safari itself');
+    expect(value.text).toContain('维基百科');
+  });
+
   it('waits past a frame whose only change is the address bar', async () => {
     // Measured: the reply's surface carried the previous page's results under the
     // new address. The address arrives before the page does, so a frame that
