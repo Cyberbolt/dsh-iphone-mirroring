@@ -1588,6 +1588,55 @@ describe('walking a page', () => {
     expect(value.text).toContain('引擎自己翻');
   });
 
+  it('walks a text-only read too, instead of losing the points that see a move', async () => {
+    const { engine, calls } = stubEngine((name, args) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      if (args['scroll'] === true) {
+        return TEXT(
+          [
+            'Screen elements (page-absolute tap coordinates in points):',
+            row('标题', 130),
+            '_meta: scroll_count=1 stop_reason=end_of_content total_offset=0 element_count=3 unmeasured_joins=0',
+          ].join('\n'),
+        );
+      }
+      return TEXT(SCREENS[0] ?? '');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true, text_only: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    // A walk keeps its points: without a `y` no line can be seen to move, and with
+    // `text_only` forwarded the walk declined and the engine's listing answered.
+    expect(calls[0]?.args['text_only']).toBeUndefined();
+    expect(value.text).toContain('_meta: screens=1 stopped=no-move');
+    expect(value.text).not.toContain('page-absolute');
+  });
+
+  it('honours text_only when it hands back the engine listing', async () => {
+    const { engine } = stubEngine((name, args) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      if (args['scroll'] === true) {
+        return TEXT(
+          [
+            'Screen elements (page-absolute tap coordinates in points):',
+            row('引擎自己翻', 200),
+            '_meta: scroll_count=2 stop_reason=end_of_content total_offset=279 element_count=42 unmeasured_joins=0',
+          ].join('\n'),
+        );
+      }
+      return TEXT(SCREENS[0] ?? '');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true, text_only: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('- "引擎自己翻"');
+    expect(value.text).not.toContain('at (');
+  });
+
   it('stops at a join with no shared text and says lines may be missing', async () => {
     const { engine } = walkStub([
       screen(CLOCK, row('第一段', 200), row('第二段', 260)),
@@ -1804,6 +1853,48 @@ describe('a URL the engine could not open', () => {
     };
     expect(value.text).toContain('维基百科');
     expect(value.text).not.toContain('Get started with Safari');
+  });
+
+  it('is not fooled by a rotating banner on the page it is leaving', async () => {
+    // Measured: the previous article came back under the new address because its
+    // banner and clock supplied four changed elements on their own. A frame has to
+    // change a share of the screen, not just a handful of lines, to be the arrival.
+    const line = (text: string, y: number): string => `- "${text}" at (170, ${y})`;
+    const page = (...lines: string[]): string =>
+      ['Screen elements (tap coordinates in points):', ...lines].join('\n');
+    const body = (banner: string): string =>
+      page(
+        line(banner, 145),
+        line('微信', 199),
+        line('即时通讯软件', 227),
+        line('正文一', 298),
+        line('正文二', 321),
+        line('开发者', 532),
+        line('腾讯', 540),
+        line('参考一', 560),
+        line('参考二', 590),
+        line('外部链接', 620),
+        line('zh.m.wikipedia.org', 713),
+      );
+    const ARTICLE = body('中文维基百科Facebook粉丝专页正式上线，邀请大家一同关注。');
+    const ROTATED = body('中国大陆维基媒体活动Telegram群聊欢迎大家加入，欢迎参与。');
+    const NEXT = page(
+      line('维基百科', 199),
+      line('自由百科', 227),
+      line('历史', 298),
+      line('协作', 321),
+      line('条目', 345),
+      line('编辑', 368),
+      line('方针', 390),
+      line('zh.m.wikipedia.org', 713),
+    );
+    const { engine } = screens([ARTICLE, ARTICLE, ARTICLE, ROTATED, ROTATED, NEXT, NEXT]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ url: URL }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('自由百科');
+    expect(value.text).not.toContain('即时通讯软件');
   });
 
   it('asks Spotlight for the browser when the screen does not show it', async () => {

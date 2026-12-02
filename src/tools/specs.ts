@@ -247,7 +247,12 @@ const CORE: readonly ToolSpec[] = [
       }
       const settle = argInteger(args, 'settle_ms');
       if (settle !== undefined) out['settle_ms'] = settle;
-      if (argBoolean(args, 'text_only') === true) out['text_only'] = true;
+      // A walk keeps its points even when the caller asked for text only: the plugin
+      // needs each line's `y` to see a screen move, and the page it answers with
+      // carries no points either way. Measured: with `text_only` passed through,
+      // every line lost its `y`, the walk declined on its first step, and the reply
+      // fell back to the engine's own page listing.
+      if (argBoolean(args, 'text_only') === true && !scrolling) out['text_only'] = true;
       return out;
     },
   },

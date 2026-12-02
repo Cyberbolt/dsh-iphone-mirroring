@@ -484,15 +484,31 @@ async function readBody(
   // `end_of_content`, which a caller reads as a page that ended — measured on
   // Safari, where the walk said `total_offset=0` and every line sat at the point
   // it already had. The plugin's own answer says what happened instead.
-  const moved = fallback === undefined ? undefined : engineWalkMoved(fallback);
-  if (moved === 0) return boundRead(still ?? fallback ?? engineText);
+  const listing = fallback === undefined ? undefined : honorTextOnly(fallback, args);
+  const moved = listing === undefined ? undefined : engineWalkMoved(listing);
+  if (moved === 0) return boundRead(still ?? listing ?? engineText);
   // The engine's walk de-duplicates by text, which loses a line that repeats —
   // two chats that both show "14:31" come back as one. When its answer has
   // nothing the screen in front of the caller did not already hold, the screen
   // itself is the better reply.
-  if (fallback !== undefined && addsNoText(fallback, engineText))
-    return boundRead(still ?? fallback);
-  return boundRead(fallback ?? still ?? engineText);
+  if (listing !== undefined && addsNoText(listing, engineText))
+    return boundRead(still ?? listing);
+  return boundRead(listing ?? still ?? engineText);
+}
+
+/**
+ * The engine's listing without its points, when the caller asked for text only.
+ *
+ * A page read does not carry points of its own, but the fallback hands back the
+ * engine's walk as the engine wrote it — points included — so the caller's
+ * `text_only` is honoured here rather than silently dropped.
+ */
+function honorTextOnly(listing: string, args: Record<string, unknown>): string {
+  if (args['text_only'] !== true) return listing;
+  return listing
+    .split('\n')
+    .map((line) => line.replace(/\s+at\s+\(\s*-?\d+\s*,\s*-?\d+\s*\)\s*$/, ''))
+    .join('\n');
 }
 
 /**
@@ -1005,7 +1021,7 @@ function keystrokeUrl(url: string): string {
 /** How long the keyboard takes to appear after the address bar is tapped. */
 const PAGE_ADDRESS_SETTLE_MS = 400;
 /** How long a typed URL gets to arrive, and how many looks it takes. */
-const PAGE_NAVIGATION_ATTEMPTS = 5;
+const PAGE_NAVIGATION_ATTEMPTS = 7;
 const PAGE_NAVIGATION_DELAY_MS = 600;
 
 /**
@@ -1033,10 +1049,18 @@ async function tapAddressBar(state: CallState): Promise<boolean> {
  * Safari draws the new address before the page. Measured: the reply's surface
  * carried the previous page's results under the new address — a difference of two
  * elements, the address and its reload glyph — while the page that did arrive
- * replaced a dozen. The bar is low enough that a page which shares most of its
- * text with the last one still counts.
+ * replaced most of the screen. Counting elements alone was not enough either: a
+ * second measurement reported the previous article under the new address because
+ * its rotating banner and its clock supplied four changes on their own, so the
+ * bar is a share of the screen as well as a floor.
  */
 const PAGE_ARRIVAL_MIN_CHANGED = 4;
+const PAGE_ARRIVAL_SHARE = 0.4;
+
+/** How many elements have to change for a frame to be the page that arrived. */
+function arrivalChangedAtLeast(elements: number): number {
+  return Math.max(PAGE_ARRIVAL_MIN_CHANGED, Math.ceil(elements * PAGE_ARRIVAL_SHARE));
+}
 
 /**
  * The screen a navigation left, read once it has both arrived and settled.
@@ -1065,12 +1089,19 @@ async function settledNavigation(
         : diffScreen(beforeNavigation.elements, detail.read.elements, state.deps.deltaMax);
     if (diff !== undefined && !diff.changed) continue;
     if (previous !== null && sameScreen(previous, detail.read)) {
-      if (diff === undefined || countChanged(diff) >= PAGE_ARRIVAL_MIN_CHANGED) return detail.read;
+      if (diff === undefined || countChanged(diff) >= arrivalChangedAtLeast(detail.read.elements.length)) {
+        return detail.read;
+      }
       settled ??= detail.read;
     }
     previous = detail.read;
   }
-  return settled ?? previous;
+  // Nothing proved the arrival inside the loop: read once more rather than hand
+  // back the frame that was only the address bar. By now the navigation has had
+  // the whole budget to land, so the fresh read is the honest one — and a page
+  // that really had not arrived still reaches the caller as what is on screen.
+  const last = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
+  return last?.read ?? settled ?? previous;
 }
 
 /** How many elements a diff moved, the ones past the listed cap included. */

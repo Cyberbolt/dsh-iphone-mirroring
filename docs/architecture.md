@@ -211,7 +211,12 @@ surfaces where a drag does not scroll:
    instead of presenting a page with a silent hole.
 3. The status bar is dropped from every screen. Its clock ticks between screens, which would read as
    new text on every step and defeat both the end check and the overlap.
-4. The read after each drag repeats until two reads agree. Content follows a drag at about 140 points
+4. The read after each drag repeats until two reads agree. A walk keeps its points even when the caller
+   asked for `text_only`: without each line's `y` nothing can be seen to move. Measured: with `text_only`
+   passed through, every line lost its points, the walk declined on its first step, and the reply fell
+   back to the engine's own page listing. The page the walk answers with carries no points either way, so
+   the caller gets the text it asked for; the engine's listing, when it is the fallback, is stripped of
+   its points to honour the same request. Content follows a drag at about 140 points
    per second, so a drag across most of the window can still be moving a second later, and a mid-scroll
    frame stitched into the page would be worse than a slow read.
 5. A screen only counts if the page **moved**: a line the previous screen also showed has to be higher
@@ -312,9 +317,11 @@ Three of them are retried rather than described, because the retry is the same a
   is reported is one that changed from the page before Return and then stopped changing. A frame whose
   only difference is the address bar does not count as the arrival either: measured again, the reply's
   surface carried the previous page's results under the new address — two elements changed, the address
-  and its reload glyph — while the page that did arrive replaced a dozen, so a settled frame has to move
-  at least four elements to be reported (a settled frame that moved fewer is kept as the fallback, since
-  some pages really do look alike).
+  and its reload glyph — while the page that did arrive replaced a dozen. Counting elements on their own
+  was not enough a third time: the previous article came back under the new address because its rotating
+  banner and its ticking clock supplied four changes by themselves. So a settled frame has to change 40%
+  of the screen (never fewer than four elements), and when nothing proves the arrival inside the loop one
+  last read is taken instead of handing back the frame that was only the address bar.
   The bar is found where it is drawn — in the bottom band of the screen, carrying the page's host
   ("opencode.ai") or the start page's placeholder — because Cmd+L does not reach it: measured on an
   iOS 26 mirroring session, Cmd+L answered "pressed command+l" and changed nothing, with no keyboard
