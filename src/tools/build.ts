@@ -59,6 +59,7 @@ import {
   diffScreen,
   formatSurface,
   parseElements,
+  type ScreenDiff,
   type ScreenRead,
 } from './surface.js';
 import type { TargetGuard } from './target.js';
@@ -1026,31 +1027,55 @@ async function tapAddressBar(state: CallState): Promise<boolean> {
 }
 
 /**
+ * How much of the screen a navigation has to change before it counts as the next
+ * page rather than the address bar alone.
+ *
+ * Safari draws the new address before the page. Measured: the reply's surface
+ * carried the previous page's results under the new address — a difference of two
+ * elements, the address and its reload glyph — while the page that did arrive
+ * replaced a dozen. The bar is low enough that a page which shares most of its
+ * text with the last one still counts.
+ */
+const PAGE_ARRIVAL_MIN_CHANGED = 4;
+
+/**
  * The screen a navigation left, read once it has both arrived and settled.
  *
  * The frame right after Return is the old page (measured: opencode's console page
  * was still on screen while the address bar already said zh.wikipedia.org), so a
- * single read reports the wrong page. The loop waits for a screen that differs
- * from the one before Return and then repeats itself.
+ * single read reports the wrong page — and so does a frame whose only difference
+ * from the page before Return is the address itself. The loop therefore waits for
+ * a screen that changed by more than its address bar and then repeats itself; a
+ * settled frame that only changed its address is kept as the fallback, since some
+ * pages really do look alike.
  */
 async function settledNavigation(
   state: CallState,
   beforeNavigation: ScreenRead | null,
 ): Promise<ScreenRead | null> {
   let previous: ScreenRead | null = null;
+  let settled: ScreenRead | null = null;
   for (let attempt = 0; attempt < PAGE_NAVIGATION_ATTEMPTS; attempt += 1) {
     await delay(PAGE_NAVIGATION_DELAY_MS, state.exec);
     const detail = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
     if (detail === null || detail.read.status !== 'ok') continue;
-    const moved =
-      beforeNavigation === null ||
-      beforeNavigation.status !== 'ok' ||
-      diffScreen(beforeNavigation.elements, detail.read.elements, state.deps.deltaMax).changed;
-    if (!moved) continue;
-    if (previous !== null && sameScreen(previous, detail.read)) return detail.read;
+    const diff =
+      beforeNavigation === null || beforeNavigation.status !== 'ok'
+        ? undefined
+        : diffScreen(beforeNavigation.elements, detail.read.elements, state.deps.deltaMax);
+    if (diff !== undefined && !diff.changed) continue;
+    if (previous !== null && sameScreen(previous, detail.read)) {
+      if (diff === undefined || countChanged(diff) >= PAGE_ARRIVAL_MIN_CHANGED) return detail.read;
+      settled ??= detail.read;
+    }
     previous = detail.read;
   }
-  return previous;
+  return settled ?? previous;
+}
+
+/** How many elements a diff moved, the ones past the listed cap included. */
+function countChanged(diff: ScreenDiff): number {
+  return diff.added.length + diff.removed.length + diff.addedMore + diff.removedMore;
 }
 
 /** Whether two reads of a screen hold the same text, in order. */

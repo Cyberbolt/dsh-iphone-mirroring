@@ -1775,6 +1775,20 @@ describe('a URL the engine could not open', () => {
     expect(value.text).toContain('维基百科');
   });
 
+  it('waits past a frame whose only change is the address bar', async () => {
+    // Measured: the reply's surface carried the previous page's results under the
+    // new address. The address arrives before the page does, so a frame that
+    // changed by nothing but its address is not the page the navigation left.
+    const MIXED = surfaceListing(['Get started with Safari', 'zh.m.wikipedia.org']);
+    const { engine } = screens([HOME, SAFARI, SAFARI, SAFARI, MIXED, MIXED, PAGE, PAGE]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ url: URL }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('维基百科');
+    expect(value.text).not.toContain('Get started with Safari');
+  });
+
   it('asks Spotlight for the browser when the screen does not show it', async () => {
     const { engine, calls } = screens([NO_SAFARI, RESULTS, SAFARI, SAFARI, SAFARI, PAGE, PAGE]);
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
