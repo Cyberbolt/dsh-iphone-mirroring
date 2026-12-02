@@ -1659,10 +1659,16 @@ describe('a URL the engine could not open', () => {
     '- "设置" at (59, 542)',
     '- "Q 搜索" at (173, 634)',
   ].join('\n');
+  // Measured: the app is the top hit, a Siri suggestion below it, and the two
+  // App Store rows under that — the exact-name match landed in the store.
   const RESULTS = [
     'Screen elements (tap coordinates in points):',
     '- "最佳搜索结果" at (57, 100)',
-    '- "Safari浏览器" at (74, 200)',
+    '- "Safari浏览器" at (64, 189)',
+    '- "建议" at (34, 233)',
+    '- "Safari" at (72, 268)',
+    '- "Safari建议" at (115, 532)',
+    '- "App-Safari浏览器" at (131, 549)',
   ].join('\n');
   const SAFARI = surfaceListing(['google.com', '搜索或输入网站名称']);
   const PAGE = surfaceListing(['微信 - 维基百科', '即时通讯软件']);
@@ -1714,6 +1720,10 @@ describe('a URL the engine could not open', () => {
     expect(calls.filter((call) => call.name === 'type_text').map((call) => call.args)).toEqual([
       { text: 'Safari', clear: true },
       { text: 'https://zh.m.wikipedia.org/wiki/%E5%BE%AE%E4%BF%A1' },
+    ]);
+    // The top hit, not the Siri suggestion that the exact-name match chose.
+    expect(calls.filter((call) => call.name === 'tap').map((call) => call.args)).toEqual([
+      { x: 64, y: 189 },
     ]);
     expect(value.text).toContain('opened Safari itself');
   });

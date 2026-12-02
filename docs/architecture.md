@@ -289,9 +289,12 @@ Three of them are retried rather than described, because the retry is the same a
   measured: every `iphone_launch({ url })` on this device failed that way, and the model went looking
   for Safari on the Home Screen that Spotlight had been showing. The plugin does the missing step
   itself: bring the browser to the front (the label on the screen, or Spotlight's answer to the typed
-  name — a prefix match, so "Safari浏览器" answers "Safari"), select the address bar with the one
-  Safari shortcut iOS implements (Cmd+L), type the URL (ASCII, so it is typed rather than pasted),
-  press Return, and report the screen the navigation left.
+  name), select the address bar with the one Safari shortcut iOS implements (Cmd+L), type the URL
+  (ASCII, so it is typed rather than pasted), press Return, and report the screen the navigation left.
+  The label is matched as a *prefix* and the **topmost** one wins: a measured Spotlight screen for
+  "Safari" held the app as "Safari浏览器" at y=189, a Siri suggestion "Safari" at y=268 and two App
+  Store rows below it ("App-Safari浏览器"). An exact-name match chose the suggestion, and the call
+  landed in the App Store; the ranked answer is the app.
 - **A launch Spotlight could not complete.** The paste may not land, or Spotlight may answer with
   something that is not the app ("Spotlight lists no app as its top result … the app may not be
   installed", which is a guess, not a fact — an app inside a folder is invisible to Spotlight). The

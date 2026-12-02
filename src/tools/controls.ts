@@ -101,6 +101,14 @@ export function controlPointFor(listing: string, label: string): ControlPoint | 
   return { x: found.own.x, y };
 }
 
+/** The points one label can be opened from, best first, given its row. */
+function pointsFor(own: LabelRow['own'], row: LabelRow['row']): ControlPoint[] {
+  const above = { x: own.x, y: own.y - LABEL_TO_CONTROL_PT };
+  const atLabel = { x: own.x, y: own.y };
+  const ordered = row.length >= ICON_ROW_MIN_LABELS ? [above, atLabel] : [atLabel, above];
+  return ordered.filter((point) => point.y >= MIN_CONTROL_Y_PT);
+}
+
 /**
  * The points an app named `label` can be opened from, best first.
  *
@@ -114,8 +122,32 @@ export function controlPointFor(listing: string, label: string): ControlPoint | 
 export function tapPointsFor(listing: string, label: string): ControlPoint[] {
   const found = labelRow(listing, label);
   if (found === undefined) return [];
-  const above = { x: found.own.x, y: found.own.y - LABEL_TO_CONTROL_PT };
-  const own = { x: found.own.x, y: found.own.y };
-  const ordered = found.row.length >= ICON_ROW_MIN_LABELS ? [above, own] : [own, above];
-  return ordered.filter((point) => point.y >= MIN_CONTROL_Y_PT);
+  return pointsFor(found.own, found.row);
+}
+
+/**
+ * The points of the *topmost* label that starts with `prefix`, best first.
+ *
+ * Search results are a ranked list, and the first answer is the one the search
+ * chose: a measured Spotlight screen for "Safari" held the app itself as
+ * "Safari浏览器" at y=189, a Siri suggestion "Safari" at y=268, and two App Store
+ * rows below it ("App-Safari浏览器"). An exact-name match picked the suggestion,
+ * and the call landed in the App Store. The topmost prefix match is the app the
+ * search was asked for.
+ */
+export function topmostTapPoints(listing: string, prefix: string): ControlPoint[] {
+  const positioned = parseElements(listing).filter(
+    (element): element is { text: string; x: number; y: number } =>
+      element.x !== undefined && element.y !== undefined,
+  );
+  const wanted = prefix.toLowerCase();
+  const matches = positioned
+    .filter((element) => element.text.toLowerCase().startsWith(wanted))
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  const own = matches[0];
+  if (own === undefined) return [];
+  const row = positioned.filter(
+    (element) => Math.abs(element.y - own.y) <= ROW_TOLERANCE_PT && looksLikeLabel(element.text),
+  );
+  return pointsFor(own, row);
 }

@@ -229,9 +229,11 @@ chrome 丢掉，而不是当成「一行放四个栏目」报上去。
 - **URL 根本没进到地址栏。** `open_url` 在碰地址栏之前先用 Spotlight 启动 Safari，而那次查找用的是英文名
   "Safari"。把应用画成「Safari浏览器」的手机对此答不出东西，于是调用在输入 URL 之前就死了——实测：这台手机上
   每一次 `iphone_launch({ url })` 都这样失败，模型随后跑去主屏找一个 Spotlight 明明正显示着的应用。插件自己
-  补上缺的那一步：把浏览器带到前台（屏幕上已有的那个标签，或 Spotlight 对输入名字的回答——按前缀匹配，所以
-  「Safari浏览器」能答「Safari」），用 iOS 唯一实现的 Safari 快捷键 Cmd+L 选中地址栏，键入 URL（纯 ASCII，
-  所以是打字而不是粘贴），按 Return，并把导航后留下的那一屏交出来。
+  补上缺的那一步：把浏览器带到前台（屏幕上已有的那个标签，或 Spotlight 对输入名字的回答），用 iOS 唯一实现的
+  Safari 快捷键 Cmd+L 选中地址栏，键入 URL（纯 ASCII，所以是打字而不是粘贴），按 Return，并把导航后留下的
+  那一屏交出来。名字按前缀匹配，且**取最靠上的那一个**：实测在 Spotlight 里搜 "Safari"，应用本体是 y=189 的
+  「Safari浏览器」，y=268 是 Siri 建议的「Safari」，再往下是两条 App Store 行（「App-Safari浏览器」）。按精确名
+  匹配会挑中那条建议，于是调用落进了 App Store；排名第一的那个答案才是应用。
 - **Spotlight 没能完成启动。** 可能是粘贴没落上，也可能是 Spotlight 答了别的东西（"Spotlight lists no app as
   its top result …… 可能未安装"——那是猜测不是事实：藏在文件夹里的应用 Spotlight 根本看不见）。插件读失败后
   留下的那一屏，在应用已经画出来的地方点它；只有屏幕上根本找不到时才报告失败。当挡住粘贴的是 iPhone

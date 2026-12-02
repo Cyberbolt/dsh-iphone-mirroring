@@ -41,7 +41,13 @@ import {
   type PastePrompt,
   type TextPresence,
 } from './consent.js';
-import { controlPointFor, tappedLabel, tapPointsFor } from './controls.js';
+import {
+  controlPointFor,
+  tappedLabel,
+  tapPointsFor,
+  topmostTapPoints,
+  type ControlPoint,
+} from './controls.js';
 import { appendPage, startPage, type PageLine, type PageText } from './page.js';
 import { CHROME_MAX_Y_PT, formatSharedRows } from './rows.js';
 import { boundRead, boundText, joinSections, toModelError } from './format.js';
@@ -913,7 +919,22 @@ async function tapAppOnScreen(
   listing: string,
   before: ScreenRead | null,
 ): Promise<ScreenRead | null> {
-  for (const point of tapPointsFor(listing, name)) {
+  return tapUntilChanged(state, tapPointsFor(listing, name), before);
+}
+
+/**
+ * Tap the first of these points that changes the screen, and read the result.
+ *
+ * A miss has to be proven before the next point is tried: a tap that did open the
+ * app only looks like a miss while the mirror is still showing the old frame, and
+ * the next point would land somewhere in the new screen.
+ */
+async function tapUntilChanged(
+  state: CallState,
+  points: readonly ControlPoint[],
+  before: ScreenRead | null,
+): Promise<ScreenRead | null> {
+  for (const point of points) {
     try {
       const result = await state.deps.engine.call(
         TAP_TOOL,
@@ -1030,14 +1051,14 @@ async function bringBrowserToFront(
   detail: ScreenDetail,
   before: ScreenRead | null,
 ): Promise<ScreenRead | null> {
-  const tapped = await tapAppOnScreen(state, BROWSER_NAME, detail.text, before);
+  const tapped = await tapUntilChanged(state, topmostTapPoints(detail.text, BROWSER_NAME), before);
   if (tapped !== null) return tapped;
   if (!(await callEngineTool(state, 'spotlight', {}))) return null;
   // The name is ASCII, so typing it needs no clipboard and raises no prompt.
   if (!(await callEngineTool(state, 'type_text', { text: BROWSER_NAME, clear: true }))) return null;
   const results = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS, true);
   if (results === null) return null;
-  return tapAppOnScreen(state, BROWSER_NAME, results.text, before);
+  return tapUntilChanged(state, topmostTapPoints(results.text, BROWSER_NAME), before);
 }
 
 /**

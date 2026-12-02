@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { controlPointFor, tappedLabel, tapPointsFor } from './controls.js';
+import { controlPointFor, tappedLabel, tapPointsFor, topmostTapPoints } from './controls.js';
 
 /** A Home Screen row: four icons whose names sit on one line. */
 const ROW = [
@@ -88,5 +88,32 @@ describe('tapPointsFor', () => {
 
   it('gives no point when the name is not in the listing', () => {
     expect(tapPointsFor(LIST, '支付宝')).toEqual([]);
+  });
+});
+
+describe('topmostTapPoints', () => {
+  // Measured Spotlight screen for the query "Safari": the app itself is the top
+  // hit, a Siri suggestion sits below it, and the App Store rows under that.
+  const SPOTLIGHT = [
+    'Screen elements (tap coordinates in points):',
+    '- "最佳搜索结果" at (57, 100)',
+    '- "Safari浏览器" at (64, 189)',
+    '- "建议" at (34, 233)',
+    '- "Safari" at (72, 268)',
+    '- "Safari建议" at (115, 532)',
+    '- "App-Safari浏览器" at (131, 549)',
+  ].join('\n');
+
+  it('picks the ranked answer rather than a suggestion or a store row', () => {
+    // The name's own point and the icon above it: the top hit draws its name
+    // under the icon, so the icon is the second try.
+    expect(topmostTapPoints(SPOTLIGHT, 'Safari')).toEqual([
+      { x: 64, y: 189 },
+      { x: 64, y: 159 },
+    ]);
+  });
+
+  it('gives nothing when the name is nowhere on the screen', () => {
+    expect(topmostTapPoints(LIST, 'Safari')).toEqual([]);
   });
 });
