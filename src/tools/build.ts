@@ -703,7 +703,7 @@ function formatPage(
       ? 'a screen shared no text with the one before it, so lines may be missing at that join'
       : undefined,
     stopped === 'no-move'
-      ? 'a drag did not move this page, and the engine\'s own walk did not move it either: it is at its end, or this surface ignores a drag — measured on this device, a Safari web page stayed exactly where it was under both. Sending the swipe again does not help; what is here is the page as it stands'
+      ? 'a drag did not move this page on window records or on HID input, and the engine\'s own walk did not move it either: it is at its end, or this surface ignores the gesture. Sending the swipe again does not help; what is here is the page as it stands'
       : undefined,
   ].filter((part): part is string => part !== undefined);
   return [
