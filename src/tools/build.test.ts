@@ -1671,7 +1671,8 @@ describe('a URL the engine could not open', () => {
     '- "App-Safari浏览器" at (131, 549)',
   ].join('\n');
   const SAFARI = surfaceListing(['google.com', '搜索或输入网站名称']);
-  const PAGE = surfaceListing(['微信 - 维基百科', '即时通讯软件']);
+  // A loaded page: the address bar carries the domain, and the article follows.
+  const PAGE = surfaceListing(['zh.m.wikipedia.org', '维基百科', '微信', '即时通讯软件']);
 
   it('opens Safari itself, then the address bar and the URL', async () => {
     let describes = 0;
@@ -1721,11 +1722,34 @@ describe('a URL the engine could not open', () => {
       { text: 'Safari', clear: true },
       { text: 'https://zh.m.wikipedia.org/wiki/%E5%BE%AE%E4%BF%A1' },
     ]);
-    // The top hit, not the Siri suggestion that the exact-name match chose.
+    // The icon above the top hit's name: tapping the name opened the App Store.
     expect(calls.filter((call) => call.name === 'tap').map((call) => call.args)).toEqual([
-      { x: 64, y: 189 },
+      { x: 64, y: 159 },
     ]);
     expect(value.text).toContain('opened Safari itself');
+  });
+
+  it('does not claim the page loaded when its address is not on screen', async () => {
+    // Measured: the reply said the URL opened while the phone sat on the App
+    // Store's Safari page. A changed screen is not a loaded page.
+    let describes = 0;
+    const { engine } = stubEngine((name) => {
+      if (name === 'open_url') return ERROR(SPOTLIGHT_MISS);
+      if (name === 'tap') return TEXT('Tapped');
+      if (name === 'press_key') return TEXT('Pressed');
+      if (name === 'type_text') return TEXT('Typed');
+      describes += 1;
+      if (describes === 1) return TEXT(HOME);
+      if (describes === 2) return TEXT(SAFARI);
+      return TEXT(surfaceListing(['App Store', '4.2', '安装', 'Explore the web']));
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const error = await definition.execute({ url: URL }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).toContain('unconfirmed');
+    expect((error as EngineError).message).toContain('安装');
   });
 
   it('says what to do when it cannot reach the browser either', async () => {

@@ -252,6 +252,17 @@ export const PASTE_PARTIAL_SEEN =
 export const OPENED_URL_BY_HAND =
   'Opening a URL makes the engine launch Safari through Spotlight first, and this iPhone lists the app as "Safari浏览器", so that lookup failed before the URL was typed. This call opened Safari itself, typed the URL, pressed Return, and the screen changed.';
 
+/**
+ * Note for a URL whose navigation could not be confirmed.
+ *
+ * The plugin typed the URL and pressed Return, and the screen changed — but the
+ * page's own address is nowhere on it, so "changed" is not evidence that the page
+ * loaded. Measured: a call reported the URL opened while the phone was on the App
+ * Store's Safari page.
+ */
+export const URL_UNCONFIRMED =
+  'The browser was opened and the URL typed, but no element on the screen carries the page address, so the navigation is unconfirmed. Read the screen before typing again.';
+
 /** Note for a call that found the prompt but was configured not to answer it. */
 export function consentUnanswered(prompt: PastePrompt): string {
   return `The iPhone is showing its paste-permission prompt ("${prompt.allow}"). Nothing can be pasted until it is answered.`;

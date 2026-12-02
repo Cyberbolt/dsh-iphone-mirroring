@@ -29,6 +29,7 @@ import {
   CONSENT_UNVERIFIABLE,
   LAUNCH_FINISHED,
   OPENED_URL_BY_HAND,
+  URL_UNCONFIRMED,
   RUN_STOPPED,
   consentUnanswered,
   findPastePrompt,
@@ -1017,7 +1018,7 @@ async function openUrlByHand(
   url: string,
   detail: ScreenDetail,
   before: ScreenRead | null,
-): Promise<ScreenRead | null> {
+): Promise<{ readonly read: ScreenRead; readonly verified: boolean } | null> {
   const front = await bringBrowserToFront(state, detail, before);
   if (front === null) return null;
   if (!(await callEngineTool(state, 'press_key', { key: 'l', modifiers: ['command'] }))) {
@@ -1036,7 +1037,28 @@ async function openUrlByHand(
   ) {
     return null;
   }
-  return settled.read;
+  // A changed screen is not a loaded page: measured, one call reported the URL
+  // opened while the phone sat on the App Store's Safari page. The address bar
+  // carries the page's domain, and that is the evidence.
+  return { read: settled.read, verified: showsHost(settled.read, url) };
+}
+
+/**
+ * Whether the screen carries the domain of `url`, which the address bar shows.
+ *
+ * The last two labels are what survives: a bar can drop a subdomain or truncate
+ * the start, but "wikipedia.org" is recognizable in "zh.m.wikipedia.org".
+ */
+function showsHost(read: ScreenRead, url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  const tail = host.split('.').slice(-2).join('.');
+  if (tail === '') return false;
+  return read.elements.some((element) => element.toLowerCase().includes(tail));
 }
 
 /**
@@ -1051,14 +1073,18 @@ async function bringBrowserToFront(
   detail: ScreenDetail,
   before: ScreenRead | null,
 ): Promise<ScreenRead | null> {
-  const tapped = await tapUntilChanged(state, topmostTapPoints(detail.text, BROWSER_NAME), before);
+  const tapped = await tapUntilChanged(
+    state,
+    topmostTapPoints(detail.text, BROWSER_NAME, true),
+    before,
+  );
   if (tapped !== null) return tapped;
   if (!(await callEngineTool(state, 'spotlight', {}))) return null;
   // The name is ASCII, so typing it needs no clipboard and raises no prompt.
   if (!(await callEngineTool(state, 'type_text', { text: BROWSER_NAME, clear: true }))) return null;
   const results = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS, true);
   if (results === null) return null;
-  return tapUntilChanged(state, topmostTapPoints(results.text, BROWSER_NAME), before);
+  return tapUntilChanged(state, topmostTapPoints(results.text, BROWSER_NAME, true), before);
 }
 
 /**
@@ -1232,7 +1258,20 @@ async function recover(
     const url = state.upstreamArgs['url'];
     if (typeof url === 'string' && /^https?:\/\//i.test(url) && detail !== null) {
       const opened = await openUrlByHand(state, url, detail, after);
-      if (opened !== null) return { kind: 'success', note: OPENED_URL_BY_HAND, after: opened };
+      if (opened !== null && opened.verified) {
+        return { kind: 'success', note: OPENED_URL_BY_HAND, after: opened.read };
+      }
+      return {
+        kind: 'fail',
+        error: failureError({
+          text,
+          hint,
+          before,
+          after: opened?.read ?? after,
+          note: opened === null ? undefined : URL_UNCONFIRMED,
+          deps: state.deps,
+        }),
+      };
     }
   }
 

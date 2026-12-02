@@ -113,6 +113,15 @@ describe('topmostTapPoints', () => {
     ]);
   });
 
+  it('can put the icon first, which is what opens a Spotlight top hit', () => {
+    // Measured: the name opened the App Store's Safari page; the icon above it
+    // opened Safari.
+    expect(topmostTapPoints(SPOTLIGHT, 'Safari', true)).toEqual([
+      { x: 64, y: 159 },
+      { x: 64, y: 189 },
+    ]);
+  });
+
   it('gives nothing when the name is nowhere on the screen', () => {
     expect(topmostTapPoints(LIST, 'Safari')).toEqual([]);
   });

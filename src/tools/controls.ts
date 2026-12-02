@@ -135,7 +135,11 @@ export function tapPointsFor(listing: string, label: string): ControlPoint[] {
  * and the call landed in the App Store. The topmost prefix match is the app the
  * search was asked for.
  */
-export function topmostTapPoints(listing: string, prefix: string): ControlPoint[] {
+export function topmostTapPoints(
+  listing: string,
+  prefix: string,
+  iconFirst = false,
+): ControlPoint[] {
   const positioned = parseElements(listing).filter(
     (element): element is { text: string; x: number; y: number } =>
       element.x !== undefined && element.y !== undefined,
@@ -149,5 +153,14 @@ export function topmostTapPoints(listing: string, prefix: string): ControlPoint[
   const row = positioned.filter(
     (element) => Math.abs(element.y - own.y) <= ROW_TOLERANCE_PT && looksLikeLabel(element.text),
   );
-  return pointsFor(own, row);
+  const points = pointsFor(own, row);
+  // A top hit draws its icon above the name, and a measured Spotlight card opened
+  // the App Store when the name itself was tapped while the icon opened Safari —
+  // so the caller can ask for the icon first.
+  if (!iconFirst) return points;
+  const above = own.y - LABEL_TO_CONTROL_PT;
+  return [
+    ...points.filter((point) => point.y === above),
+    ...points.filter((point) => point.y !== above),
+  ];
 }
