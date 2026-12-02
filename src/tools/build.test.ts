@@ -1644,6 +1644,91 @@ describe('a launch the engine refuses', () => {
   });
 });
 
+describe('a URL the engine could not open', () => {
+  const SPOTLIGHT_MISS =
+    "Spotlight lists no app as its top result for 'Safari', so Return was not pressed: pressing it would open a web suggestion or an App Store page.";
+  const URL = 'https://zh.m.wikipedia.org/wiki/微信';
+  const HOME = [
+    'Screen elements (tap coordinates in points):',
+    '- "Safari浏览器" at (287, 400)',
+    '- "设置" at (59, 542)',
+    '- "Q 搜索" at (173, 634)',
+  ].join('\n');
+  const NO_SAFARI = [
+    'Screen elements (tap coordinates in points):',
+    '- "设置" at (59, 542)',
+    '- "Q 搜索" at (173, 634)',
+  ].join('\n');
+  const RESULTS = [
+    'Screen elements (tap coordinates in points):',
+    '- "最佳搜索结果" at (57, 100)',
+    '- "Safari浏览器" at (74, 200)',
+  ].join('\n');
+  const SAFARI = surfaceListing(['google.com', '搜索或输入网站名称']);
+  const PAGE = surfaceListing(['微信 - 维基百科', '即时通讯软件']);
+
+  it('opens Safari itself, then the address bar and the URL', async () => {
+    let describes = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'open_url') return ERROR(SPOTLIGHT_MISS);
+      if (name === 'tap') return TEXT('Tapped');
+      if (name === 'press_key') return TEXT('Pressed');
+      if (name === 'type_text') return TEXT('Typed');
+      describes += 1;
+      return TEXT(describes === 1 ? HOME : describes === 2 ? SAFARI : PAGE);
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ url: URL }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(calls.filter((call) => call.name === 'press_key').map((call) => call.args)).toEqual([
+      { key: 'l', modifiers: ['command'] },
+      { key: 'return' },
+    ]);
+    expect(calls.find((call) => call.name === 'type_text')?.args).toEqual({ text: URL });
+    expect(value.text).toContain('opened Safari itself');
+    expect(value.text).toContain('维基百科');
+  });
+
+  it('asks Spotlight for the browser when the screen does not show it', async () => {
+    let describes = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'open_url') return ERROR(SPOTLIGHT_MISS);
+      if (name === 'spotlight') return TEXT('Opened Spotlight');
+      if (name === 'tap') return TEXT('Tapped');
+      if (name === 'press_key') return TEXT('Pressed');
+      if (name === 'type_text') return TEXT('Typed');
+      describes += 1;
+      if (describes === 1) return TEXT(NO_SAFARI);
+      if (describes === 2) return TEXT(RESULTS);
+      return TEXT(describes === 3 ? SAFARI : PAGE);
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ url: URL }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(calls.find((call) => call.name === 'spotlight')).toBeDefined();
+    expect(calls.filter((call) => call.name === 'type_text').map((call) => call.args)).toEqual([
+      { text: 'Safari', clear: true },
+      { text: URL },
+    ]);
+    expect(value.text).toContain('opened Safari itself');
+  });
+
+  it('says what to do when it cannot reach the browser either', async () => {
+    const { engine } = stubEngine((name) =>
+      name === 'open_url' ? ERROR(SPOTLIGHT_MISS) : TEXT(surfaceListing(['设置', '密码'])),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const error = await definition.execute({ url: URL }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).toContain('Safari浏览器');
+    expect((error as EngineError).message).toContain('address bar');
+  });
+});
+
 describe('a launch Spotlight could not answer', () => {
   it('says where an app Spotlight cannot see may still be', async () => {
     const { engine } = stubEngine((name) =>

@@ -28,6 +28,7 @@ import {
   CONSENT_UNVERIFIED,
   CONSENT_UNVERIFIABLE,
   LAUNCH_FINISHED,
+  OPENED_URL_BY_HAND,
   RUN_STOPPED,
   consentUnanswered,
   findPastePrompt,
@@ -731,6 +732,13 @@ function gestureNote(
   }
   if (
     spec.name === 'iphone_launch' &&
+    typeof args['url'] === 'string' &&
+    /spotlight|lists no app|did not show|were not seen on screen/i.test(text)
+  ) {
+    return 'Opening a URL makes the engine launch Safari by name first, and it asks for the English "Safari" — this iPhone lists the app as "Safari浏览器", so that lookup can miss before the URL is typed. Open Safari from the screen (or from its folder) and type the URL into the address bar; `iphone_screen` reads the labels for you.';
+  }
+  if (
+    spec.name === 'iphone_launch' &&
     /were not seen on screen|paste did not reach|spotlight (lists no app|did not show)/i.test(text)
   ) {
     return 'Launching by name goes through Spotlight, and that is what failed — retrying it fails the same way. "Not installed" is the engine\'s guess, not a fact: an app inside a folder, or on a later Home Screen page, is invisible to Spotlight. Swipe through the Home Screen pages (opening the likely folder) and tap its icon; `iphone_screen` reads the labels for you.';
@@ -934,6 +942,88 @@ async function tapAppOnScreen(
   return null;
 }
 
+/** The English name the engine looks the browser up under. */
+const BROWSER_NAME = 'Safari';
+
+/** Run one engine tool for its side effect, or report that it was refused. */
+async function callEngineTool(
+  state: CallState,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<boolean> {
+  try {
+    const result = await state.deps.engine.call(name, args, {
+      signal: state.exec.signal,
+      timeoutMs: TAP_TIMEOUT_MS,
+    });
+    return result.isError !== true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Open a URL the engine could not start, by doing the engine's own steps.
+ *
+ * `open_url` launches Safari (through Spotlight, by the English app name), selects
+ * the address bar, types the URL and navigates. Only the first step is what fails
+ * on a phone that names the app differently, so the plugin does that step itself —
+ * the browser is a label on the screen already, or Spotlight's answer to the typed
+ * name — and then repeats the rest: the address bar by the one Safari shortcut
+ * iOS implements (Cmd+L), the URL typed rather than pasted (it is ASCII), Return.
+ *
+ * Returns the screen the navigation left, or null when any step refused; the
+ * failure then reports the engine's own text with the advice that fits.
+ */
+async function openUrlByHand(
+  state: CallState,
+  url: string,
+  detail: ScreenDetail,
+  before: ScreenRead | null,
+): Promise<ScreenRead | null> {
+  const front = await bringBrowserToFront(state, detail, before);
+  if (front === null) return null;
+  if (!(await callEngineTool(state, 'press_key', { key: 'l', modifiers: ['command'] }))) {
+    return null;
+  }
+  if (!(await callEngineTool(state, 'type_text', { text: url }))) return null;
+  if (!(await callEngineTool(state, 'press_key', { key: 'return' }))) return null;
+  // A page takes a moment to arrive; the first frame after Return is the old one.
+  await delay(AFTER_RETRY_SETTLE_MS, state.exec);
+  const settled = await readScreenDetail(state.deps, state.exec, AFTER_RETRY_SETTLE_MS);
+  if (settled === null || settled.read.status !== 'ok') return null;
+  if (
+    before !== null &&
+    before.status === 'ok' &&
+    !diffScreen(before.elements, settled.read.elements, state.deps.deltaMax).changed
+  ) {
+    return null;
+  }
+  return settled.read;
+}
+
+/**
+ * Bring Safari to the front: where the screen already draws it, or through
+ * Spotlight with the typed name.
+ *
+ * The name is matched as a prefix, so "Safari浏览器" answers a request for
+ * "Safari" — which is exactly the match the engine's own lookup misses.
+ */
+async function bringBrowserToFront(
+  state: CallState,
+  detail: ScreenDetail,
+  before: ScreenRead | null,
+): Promise<ScreenRead | null> {
+  const tapped = await tapAppOnScreen(state, BROWSER_NAME, detail.text, before);
+  if (tapped !== null) return tapped;
+  if (!(await callEngineTool(state, 'spotlight', {}))) return null;
+  // The name is ASCII, so typing it needs no clipboard and raises no prompt.
+  if (!(await callEngineTool(state, 'type_text', { text: BROWSER_NAME, clear: true }))) return null;
+  const results = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS, true);
+  if (results === null) return null;
+  return tapAppOnScreen(state, BROWSER_NAME, results.text, before);
+}
+
 /**
  * Finish a launch whose paste was held behind the iPhone's permission prompt.
  *
@@ -1090,6 +1180,22 @@ async function recover(
           after: tapped,
         };
       }
+    }
+  }
+
+  // `open_url` launches Safari through Spotlight before it touches the address
+  // bar, and that lookup asks for the app by the English name "Safari". A phone
+  // that draws "Safari浏览器" answers with nothing, so the URL is never typed —
+  // measured: every `iphone_launch({ url })` on this device died there, and the
+  // model then went hunting the Home Screen for an app Spotlight was showing.
+  if (
+    state.upstream === 'open_url' &&
+    !/blocked by|deny list|denylist|driving mode|allowed apps/i.test(text)
+  ) {
+    const url = state.upstreamArgs['url'];
+    if (typeof url === 'string' && /^https?:\/\//i.test(url) && detail !== null) {
+      const opened = await openUrlByHand(state, url, detail, after);
+      if (opened !== null) return { kind: 'success', note: OPENED_URL_BY_HAND, after: opened };
     }
   }
 

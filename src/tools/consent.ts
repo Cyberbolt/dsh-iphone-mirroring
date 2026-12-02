@@ -240,6 +240,18 @@ export const PASTE_SEEN = 'The engine could not verify the paste, but the screen
 export const PASTE_PARTIAL_SEEN =
   'The field shows part of the text. Read it before retyping, so the rest is not duplicated.';
 
+/**
+ * Note for a URL the plugin opened after the engine could not.
+ *
+ * `open_url` launches Safari through Spotlight before it touches the address bar,
+ * and that lookup asks for the app by the English name "Safari". An iPhone that
+ * draws "Safari浏览器" answers with nothing, so the URL is never typed. The plugin
+ * opens the browser, selects the address bar with Cmd+L, types the URL and
+ * presses Return.
+ */
+export const OPENED_URL_BY_HAND =
+  'Opening a URL makes the engine launch Safari through Spotlight first, and this iPhone lists the app as "Safari浏览器", so that lookup failed before the URL was typed. This call opened Safari itself, typed the URL, pressed Return, and the screen changed.';
+
 /** Note for a call that found the prompt but was configured not to answer it. */
 export function consentUnanswered(prompt: PastePrompt): string {
   return `The iPhone is showing its paste-permission prompt ("${prompt.allow}"). Nothing can be pasted until it is answered.`;

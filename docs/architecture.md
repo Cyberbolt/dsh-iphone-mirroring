@@ -283,6 +283,15 @@ Three of them are retried rather than described, because the retry is the same a
   same" into a failure, which is exactly the call that needs the retry. Measured: a tap on a Home
   Screen folder's name with `expect_change` failed, and the folder opened only when the point was
   tapped by hand.
+- **A URL that never reached the address bar.** `open_url` launches Safari through Spotlight
+  before it touches the address bar, and that lookup asks for the app by the English name "Safari".
+  A phone that draws "Safari浏览器" answers with nothing, so the call dies before the URL is typed —
+  measured: every `iphone_launch({ url })` on this device failed that way, and the model went looking
+  for Safari on the Home Screen that Spotlight had been showing. The plugin does the missing step
+  itself: bring the browser to the front (the label on the screen, or Spotlight's answer to the typed
+  name — a prefix match, so "Safari浏览器" answers "Safari"), select the address bar with the one
+  Safari shortcut iOS implements (Cmd+L), type the URL (ASCII, so it is typed rather than pasted),
+  press Return, and report the screen the navigation left.
 - **A launch Spotlight could not complete.** The paste may not land, or Spotlight may answer with
   something that is not the app ("Spotlight lists no app as its top result … the app may not be
   installed", which is a guess, not a fact — an app inside a folder is invisible to Spotlight). The
