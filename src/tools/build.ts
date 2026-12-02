@@ -942,6 +942,22 @@ async function tapAppOnScreen(
   return null;
 }
 
+/**
+ * The URL as Safari should be given it: only printable ASCII reaches the keyboard.
+ *
+ * A URL with CJK in it would otherwise go through Universal Clipboard — the path
+ * that needs Handoff, can raise the paste prompt, and fails on this device — while
+ * the same URL percent-encoded is plain typing.
+ */
+function keystrokeUrl(url: string): string {
+  if (/^[\x20-\x7E]*$/.test(url)) return url;
+  try {
+    return encodeURI(url);
+  } catch {
+    return url;
+  }
+}
+
 /** The English name the engine looks the browser up under. */
 const BROWSER_NAME = 'Safari';
 
@@ -986,7 +1002,7 @@ async function openUrlByHand(
   if (!(await callEngineTool(state, 'press_key', { key: 'l', modifiers: ['command'] }))) {
     return null;
   }
-  if (!(await callEngineTool(state, 'type_text', { text: url }))) return null;
+  if (!(await callEngineTool(state, 'type_text', { text: keystrokeUrl(url) }))) return null;
   if (!(await callEngineTool(state, 'press_key', { key: 'return' }))) return null;
   // A page takes a moment to arrive; the first frame after Return is the old one.
   await delay(AFTER_RETRY_SETTLE_MS, state.exec);

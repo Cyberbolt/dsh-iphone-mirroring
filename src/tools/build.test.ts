@@ -1685,7 +1685,10 @@ describe('a URL the engine could not open', () => {
       { key: 'l', modifiers: ['command'] },
       { key: 'return' },
     ]);
-    expect(calls.find((call) => call.name === 'type_text')?.args).toEqual({ text: URL });
+    // The URL is percent-encoded: a CJK path would otherwise need the paste path.
+    expect(calls.find((call) => call.name === 'type_text')?.args).toEqual({
+      text: 'https://zh.m.wikipedia.org/wiki/%E5%BE%AE%E4%BF%A1',
+    });
     expect(value.text).toContain('opened Safari itself');
     expect(value.text).toContain('维基百科');
   });
@@ -1710,7 +1713,7 @@ describe('a URL the engine could not open', () => {
     expect(calls.find((call) => call.name === 'spotlight')).toBeDefined();
     expect(calls.filter((call) => call.name === 'type_text').map((call) => call.args)).toEqual([
       { text: 'Safari', clear: true },
-      { text: URL },
+      { text: 'https://zh.m.wikipedia.org/wiki/%E5%BE%AE%E4%BF%A1' },
     ]);
     expect(value.text).toContain('opened Safari itself');
   });
