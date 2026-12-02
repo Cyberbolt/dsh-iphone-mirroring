@@ -10,6 +10,8 @@
  * Written for this plugin; it does not copy the upstream manual's text.
  */
 
+import type { SkillRegistration } from '../dsh/contracts.js';
+
 export const SKILL_NAME = 'iphone-mirroring';
 
 export const SKILL_DESCRIPTION =
@@ -59,7 +61,9 @@ export const SKILL_MANUAL: string = [
   "- **The screen's language** is what you match for `text` and `run_steps`, and what you type into",
   "  search fields. If the phone shows Japanese, tap Japanese; do not translate the user's request",
   '  first and then look for the translation.',
-  '- **App names** go to `iphone_launch` exactly as the Home Screen shows them.',
+  '- **App names** go to `iphone_launch` exactly as the Home Screen shows them. A name with no Mac',
+  '  key (a Chinese app name, for example) is typed through the same paste path, so it can meet the',
+  '  paste prompt too; the plugin answers that as well.',
   "- **The user's language** is only for talking to them. Match the screen, answer the user.",
   '',
   '## Typing',
@@ -67,8 +71,14 @@ export const SKILL_MANUAL: string = [
   '- Tap the field first so the iPhone keyboard is up, then `iphone_type`.',
   '- iOS autocorrects and capitalizes. When the screen does not show the text you sent, the reply',
   '  says so; accept a capital iOS added unless the user asked for exact case.',
-  '- Characters with no Mac key (CJK, emoji) are pasted through Universal Clipboard and need Handoff.',
-  '  If a paste never appears, ask the user to type that field themselves.',
+  '- Characters with no Mac key (CJK, emoji) are pasted through Universal Clipboard, which needs',
+  '  Handoff on both devices. iOS answers that paste with a system prompt ("Allow Paste" / "允许粘贴")',
+  '  that nothing can be pasted past until it is answered; this plugin answers it inside the call, so',
+  '  a normal reply already includes the paste.',
+  '- When a reply says the paste did not land, the call has already retried once. Read the screen',
+  '  before trying again yourself. If the prompt is showing, tap its allow button — never the deny',
+  '  one. If the field holds part of the text, do not type the whole string again: read the field and',
+  '  append only what is missing.',
   '- `iphone_key` sends return, escape, tab, delete, arrows and one character. Only shortcuts iOS',
   '  itself implements work: Cmd+A/C/V in text fields, Cmd+L in Safari.',
   '',
@@ -145,3 +155,25 @@ export const SKILL_MANUAL: string = [
   '2. One action, then evidence. Never chain two irreversible actions without checking the first',
   '   one landed.',
 ].join('\n');
+
+/**
+ * The registration handed to `ctx.skills.register`.
+ *
+ * `source` is part of the host's required surface: the registry defaults
+ * `invocation` and `provider` only, and it checks `source` when the skill is
+ * loaded rather than when it is registered. Omitting it here therefore
+ * registered cleanly, listed in the catalog, and then failed every load with
+ * `loaded skill "iphone-mirroring" source must be a string`. Keeping the
+ * registration in one exported factory gives the tests a single object to
+ * validate against the host contract.
+ */
+export function skillRegistration(): SkillRegistration {
+  return {
+    name: SKILL_NAME,
+    description: SKILL_DESCRIPTION,
+    content: SKILL_MANUAL,
+    whenToUse: SKILL_WHEN_TO_USE,
+    source: 'runtime',
+    invocation: { modelInvocable: true, userInvocable: true },
+  };
+}

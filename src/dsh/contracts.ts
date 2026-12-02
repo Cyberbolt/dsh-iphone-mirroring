@@ -134,12 +134,23 @@ export interface AttachmentsService {
   saveImages(inputs: readonly SaveImageAttachment[]): Promise<readonly ImageAttachmentRef[]>;
 }
 
-/** Runtime skill contributed by a plugin (`ctx.skills.register`). */
+/**
+ * Runtime skill contributed by a plugin (`ctx.skills.register`).
+ *
+ * The host's type is `Omit<SkillDefinition, 'invocation' | 'provider'> & {...}`,
+ * so `source` is **required**: it belongs to `SkillSummary`, and the registry
+ * only defaults `invocation` and `provider`. The registry validates `source`
+ * when the skill is loaded, not when it is registered, so a missing value
+ * registers silently and fails every later load with
+ * `loaded skill "<name>" source must be a string`.
+ */
 export interface SkillRegistration {
   readonly name: string;
   readonly description: string;
   readonly content: string;
   readonly whenToUse?: string;
+  /** Origin bucket shown in the catalog; a plugin-contributed skill is `runtime`. */
+  readonly source: string;
   readonly invocation?: { readonly modelInvocable: boolean; readonly userInvocable: boolean };
 }
 

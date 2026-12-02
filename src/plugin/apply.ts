@@ -46,7 +46,7 @@ import {
 } from './doctor.js';
 import { createPanelRoute, type PanelBinary, type PanelState, type ProbeResult } from './panel.js';
 import { findPeers, type PeerEngine } from './peers.js';
-import { SKILL_DESCRIPTION, SKILL_MANUAL, SKILL_NAME, SKILL_WHEN_TO_USE } from './skill-manual.js';
+import { SKILL_NAME, skillRegistration } from './skill-manual.js';
 
 export const PLUGIN_NAME = 'dsh-iphone-mirroring';
 
@@ -165,6 +165,7 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
       screenChars: config.screenChars,
       deltaMax: config.deltaMax,
       advancedTools: config.advancedTools,
+      pasteConsent: config.pasteConsent,
       logger,
       saveImage,
       ...(bundled === undefined
@@ -208,17 +209,7 @@ function registerSkill(ctx: DshContext, logger: Logger): void {
   ctx.inject(['skills'], (sub) => {
     const skills = sub.get('skills');
     if (!isSkills(skills)) return;
-    sub.effect(
-      () =>
-        skills.register({
-          name: SKILL_NAME,
-          description: SKILL_DESCRIPTION,
-          content: SKILL_MANUAL,
-          whenToUse: SKILL_WHEN_TO_USE,
-          invocation: { modelInvocable: true, userInvocable: true },
-        }),
-      `${PLUGIN_NAME}: skill`,
-    );
+    sub.effect(() => skills.register(skillRegistration()), `${PLUGIN_NAME}: skill`);
     logger.info(`skill \`${SKILL_NAME}\` registered`);
   });
 }
