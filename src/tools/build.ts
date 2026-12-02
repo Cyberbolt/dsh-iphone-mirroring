@@ -478,6 +478,13 @@ async function readBody(
   const first = screenLines(engineText);
   const still = first === undefined ? undefined : formatPage(first, 1, 0, 'no-move');
   const fallback = await engineWalk(state, args);
+  // An engine walk that reports moving nothing is not a page. On a surface a
+  // drag does not scroll it answers with the same screen under its own
+  // `end_of_content`, which a caller reads as a page that ended — measured on
+  // Safari, where the walk said `total_offset=0` and every line sat at the point
+  // it already had. The plugin's own answer says what happened instead.
+  const moved = fallback === undefined ? undefined : engineWalkMoved(fallback);
+  if (moved === 0) return boundRead(still ?? fallback ?? engineText);
   // The engine's walk de-duplicates by text, which loses a line that repeats —
   // two chats that both show "14:31" come back as one. When its answer has
   // nothing the screen in front of the caller did not already hold, the screen
@@ -485,6 +492,20 @@ async function readBody(
   if (fallback !== undefined && addsNoText(fallback, engineText))
     return boundRead(still ?? fallback);
   return boundRead(fallback ?? still ?? engineText);
+}
+
+/**
+ * How far the engine's own walk says the page moved, or undefined when its reply
+ * does not say.
+ *
+ * `total_offset=0` is how the engine reports a walk that revealed nothing, and
+ * it files that under `end_of_content` — the same word it uses for a page that
+ * really is over. Reading it as movement is how a page that never moved arrives
+ * as a page that ended.
+ */
+function engineWalkMoved(listing: string): number | undefined {
+  const match = /\btotal_offset=(\d+(?:\.\d+)?)/.exec(listing);
+  return match === null ? undefined : Number(match[1]);
 }
 
 /** Whether one listing holds no text the other does not already have. */
@@ -610,7 +631,7 @@ function formatPage(
       ? 'a screen shared no text with the one before it, so lines may be missing at that join'
       : undefined,
     stopped === 'no-move'
-      ? 'a drag did not move this page: it may already be at its end, or this surface does not answer a drag — read it with `iphone_swipe` if you know there is more'
+      ? 'a drag did not move this page, and the engine\'s own walk did not move it either: it is at its end, or this surface ignores a drag — measured on this device, a Safari web page stayed exactly where it was under both. Sending the swipe again does not help; what is here is the page as it stands'
       : undefined,
   ].filter((part): part is string => part !== undefined);
   return [

@@ -1534,6 +1534,60 @@ describe('walking a page', () => {
     expect(value.text).not.toContain('page-absolute');
   });
 
+  it('does not read an engine walk that moved nothing as a page that ended', async () => {
+    const { engine } = stubEngine((name, args) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      // Measured on Safari: the engine walks, moves nothing, and files that
+      // under `end_of_content` with every line still at the point it had.
+      if (args['scroll'] === true) {
+        return TEXT(
+          [
+            'Screen elements (page-absolute tap coordinates in points):',
+            row('标题', 130),
+            row('第一段', 200),
+            '_meta: scroll_count=1 stop_reason=end_of_content total_offset=0 element_count=3 unmeasured_joins=0',
+          ].join('\n'),
+        );
+      }
+      return TEXT(SCREENS[0] ?? '');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    // The plugin's own answer: this is the screen, and it says the page did not move.
+    expect(value.text).toContain('_meta: screens=1 stopped=no-move');
+    expect(value.text).not.toContain('page-absolute');
+    expect(value.text).not.toContain('end_of_content');
+    // Nor does it send the caller to a gesture measured not to work either.
+    expect(value.text).toContain('Sending the swipe again does not help');
+  });
+
+  it('keeps the engine walk when it reports that the page did move', async () => {
+    const { engine } = stubEngine((name, args) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      // Measured on the App Library: the engine's walk moved the page 279 points.
+      if (args['scroll'] === true) {
+        return TEXT(
+          [
+            'Screen elements (page-absolute tap coordinates in points):',
+            row('引擎自己翻', 200),
+            '_meta: scroll_count=2 stop_reason=end_of_content total_offset=279 element_count=42 unmeasured_joins=0',
+          ].join('\n'),
+        );
+      }
+      return TEXT(SCREENS[0] ?? '');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('page-absolute tap coordinates');
+    expect(value.text).toContain('引擎自己翻');
+  });
+
   it('stops at a join with no shared text and says lines may be missing', async () => {
     const { engine } = walkStub([
       screen(CLOCK, row('第一段', 200), row('第二段', 260)),

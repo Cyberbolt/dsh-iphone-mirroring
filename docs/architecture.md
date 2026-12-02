@@ -224,9 +224,14 @@ surfaces where a drag does not scroll:
    screen it had paid for was lost with the error.
 
 When the first drag moves nothing there is no join to make, and the engine's own walk answers instead —
-bounded at 40 seconds, because it can be just as slow; when that fails too, the screen the call already
-paid for is what comes back, in the plugin's own shape with `stopped=no-move` so a short page is not
-mistaken for a walk that was cut. The engine's walk also de-duplicates by text, and a list repeats text
+bounded at 40 seconds, because it can be just as slow. That answer is only taken when the engine says it
+*measured* the page move: its `_meta` carries `total_offset`, and `total_offset=0` is how it reports a walk
+that revealed nothing — filed under `stop_reason=end_of_content`, the same word it uses for a page that is
+really over. Measured on Safari: the engine walked, moved nothing, and reported `scroll_count=1
+stop_reason=end_of_content total_offset=0` with every line still at the point it already had; handing that
+back reads as a page that ended when the page never left its top. So a zero offset is treated as no walk at
+all, and the screen the call already paid for is what comes back, in the plugin's own shape with
+`stopped=no-move` so a short page is not mistaken for a walk that was cut. The engine's walk also de-duplicates by text, and a list repeats text
 across its lines (three chats showing `16:37`), so when its answer holds nothing the screen did not
 already have, the screen itself is what the reply carries. The reply carries the page as text plus a `_meta:` line saying how many
 screens it took, and whether the caller's bound or the budget is what ended the walk (`stopped=`) — so
@@ -271,6 +276,15 @@ entirely; `to_top` jumps by tapping the status bar, which an app has to opt into
 `iphone_launch` pastes a name that has no Mac key, and that paste can fail with the app sitting on the
 screen. Each of those replies ends with the primitive that does work, so one failed call does not become
 a plan built on a gesture that never lands.
+
+Except when no primitive works. Measured on this device, a web page in Safari did not move under a drag
+(85%→12% at 400 ms, 0.56→0.11 at 300 ms, and a 100 ms flick), under a slow `drag`, under a space key,
+under the engine's own `scroll_to` (nine scrolls, still at its top), or under the engine's page walk —
+while the same session paged the Home Screen and scrolled the App Library. So a page read that finds
+nothing moved says exactly that (`stopped=no-move`, with the measurement named) and stops the caller
+from sending the swipe again, instead of naming a gesture that would fail the same way. An answer that
+admits it cannot reach the rest of the page is worth more than a smooth-looking page that is one screen
+long.
 
 Three of them are retried rather than described, because the retry is the same act the user asked for:
 
