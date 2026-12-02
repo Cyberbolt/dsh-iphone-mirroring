@@ -27,6 +27,7 @@ import {
   CONSENT_UNSEEN,
   CONSENT_UNVERIFIED,
   CONSENT_UNVERIFIABLE,
+  LAUNCH_FINISHED,
   RUN_STOPPED,
   consentUnanswered,
   findPastePrompt,
@@ -39,11 +40,19 @@ import {
   type PastePrompt,
   type TextPresence,
 } from './consent.js';
-import { controlPointFor, tappedLabel } from './controls.js';
+import { controlPointFor, tappedLabel, tapPointsFor } from './controls.js';
+import { appendPage, startPage, type PageLine, type PageText } from './page.js';
+import { CHROME_MAX_Y_PT, formatSharedRows } from './rows.js';
 import { boundRead, boundText, joinSections, toModelError } from './format.js';
 import { paramsToSchema } from './params.js';
 import { upstreamFor, selectSpecs, type ToolLanguage, type ToolSpec } from './specs.js';
-import { classifyScreen, diffScreen, formatSurface, type ScreenRead } from './surface.js';
+import {
+  classifyScreen,
+  diffScreen,
+  formatSurface,
+  parseElements,
+  type ScreenRead,
+} from './surface.js';
 import type { TargetGuard } from './target.js';
 
 /** Upstream call used to read the screen around an action. */
@@ -248,7 +257,7 @@ async function runSpec(
   try {
     result = await callUpstream(state);
   } catch (error) {
-    throw modelError(spec, error);
+    throw modelError(spec, error, args);
   }
 
   let retried = false;
@@ -273,11 +282,11 @@ async function runSpec(
       try {
         result = await callUpstream(state);
       } catch (error) {
-        throw modelError(spec, error);
+        throw modelError(spec, error, args);
       }
       continue;
     }
-    throw modelError(spec, recovery.error);
+    throw modelError(spec, recovery.error, args);
   }
 
   const payload = readResult(result);
@@ -294,6 +303,14 @@ async function runSpec(
         const settled = await pollAfterConsent(state, state.target !== undefined);
         note = joinSections(note, CONSENT_LANDED);
         after = settled?.read ?? detail?.read ?? null;
+        // The prompt only lets the paste through. A launch by name is still on
+        // Spotlight's results at this point, with nothing opened, so it is
+        // finished here rather than left for the caller to notice.
+        const opened = await finishHeldLaunch(state, after);
+        if (opened !== null) {
+          note = joinSections(note, LAUNCH_FINISHED);
+          after = opened;
+        }
       } else {
         after = detail?.read ?? null;
         note = joinSections(note, consentUnanswered(prompt));
@@ -335,7 +352,7 @@ async function runSpec(
       diffScreen(before.elements, retried.elements, deps.deltaMax).changed
     ) {
       after = retried;
-      controlNote = `"${label}" is the name drawn under a control, and the name itself does not respond: this call tapped the control above it, and the screen changed.`;
+      controlNote = controlOpenedNote(label);
     }
   }
 
@@ -369,14 +386,23 @@ async function runSpec(
     if (imageRef === undefined) imageNote = '(The screenshot could not be attached to this reply.)';
   }
 
+  // The retry that opened the control supersedes the engine's own sentence: the
+  // engine said the tap changed nothing, and it did — one control higher up.
+  const body =
+    controlNote === undefined
+      ? await readBody(state, spec, args, payload.text)
+      : `${controlNote} The engine reported the tap on the name as no change, which it was.`;
+
   return {
     text: joinSections(
-      readBody(spec, args, payload.text),
+      body,
       note,
-      controlNote,
       topNote,
-      // The page moved this time, so the "use another primitive" note is stale.
-      topMoved ? undefined : gestureNote(spec, payload.text, surface),
+      // The page moved this time, so the "use another primitive" note is stale;
+      // and a tap the plugin already retried needs no advice about retrying it.
+      topMoved || controlNote !== undefined
+        ? undefined
+        : gestureNote(spec, payload.text, surface, args),
       engineNote(spec, deps),
       targetNote(spec, deps),
       surface,
@@ -386,20 +412,290 @@ async function runSpec(
   };
 }
 
+/** How much of the window one paging drag moves, and how long it takes to land. */
+const PAGE_DRAG_FROM_FRACTION = 0.85;
+const PAGE_DRAG_TO_FRACTION = 0.12;
+const PAGE_DRAG_DURATION_MS = 400;
+const PAGE_SETTLE_MS = 400;
+/** How long one settling step waits, and how many it may take. */
+const PAGE_SETTLE_DELAY_MS = 500;
+const PAGE_SETTLE_ATTEMPTS = 4;
+/** Screens one `scroll: true` read walks: the default, and the most it will do. */
+const PAGE_DEFAULT_SCREENS = 3;
+const PAGE_MAX_SCREENS = 8;
+/**
+ * How long a walk may take before it stops and answers with what it has.
+ *
+ * The tool's own timeout is 90 s, and a walk that runs into it returns nothing
+ * at all: a measured `max_scrolls: 8` read died there, after the caller had
+ * already paid for every screen it walked. The budget leaves room for the
+ * engine's fallback walk after it.
+ */
+const PAGE_BUDGET_MS = 40_000;
+/** How long the engine's own walk may take when the drag moved nothing. */
+const ENGINE_WALK_TIMEOUT_MS = 40_000;
+
 /**
  * The text a read returns.
  *
  * A screen read is a glance and keeps `REPLY_LIMIT`. A page read (`scroll: true`)
- * gets `READ_LIMIT`, because the whole point of that call is the text: at the
- * glance limit a single article was cut after its first few paragraphs, and a
- * model that cannot see the rest scrolls after it — the run this bound exists to
- * prevent. The lines keep the order the engine collected them in, which is
- * screen position per viewport; see the note in `docs/architecture.md` before
- * trying to reorder them.
+ * is walked by the plugin instead of the engine, and gets `READ_LIMIT`: the whole
+ * point of that call is the text, and at the glance limit an article was cut
+ * after its opening while the model scrolled after text that had already
+ * arrived.
  */
-function readBody(spec: ToolSpec, args: Record<string, unknown>, text: string): string {
-  if (spec.upstream !== SCREEN_TOOL || args['scroll'] !== true) return boundText(text);
-  return boundRead(text);
+async function readBody(
+  state: CallState,
+  spec: ToolSpec,
+  args: Record<string, unknown>,
+  engineText: string,
+): Promise<string> {
+  if (spec.upstream !== SCREEN_TOOL) return boundText(engineText);
+  if (args['scroll'] !== true) {
+    // A screen read of a list or an inbox draws several things per line; say
+    // which, so a time is not read as belonging to the next card down.
+    return joinSections(boundText(engineText), formatSharedRows(engineText));
+  }
+  const walked = await readPage(state, args, engineText);
+  if (walked !== undefined) return boundRead(walked);
+  // The walk declined: either a drag does not scroll this surface, or the page
+  // is already at its end. The engine's own walk is the one other thing that can
+  // move a page; when even it fails, the single screen this call already paid
+  // for is the honest answer rather than an empty reply.
+  const first = screenLines(engineText);
+  const still = first === undefined ? undefined : formatPage(first, 1, 0, 'no-move');
+  const fallback = await engineWalk(state, args);
+  // The engine's walk de-duplicates by text, which loses a line that repeats —
+  // two chats that both show "14:31" come back as one. When its answer has
+  // nothing the screen in front of the caller did not already hold, the screen
+  // itself is the better reply.
+  if (fallback !== undefined && addsNoText(fallback, engineText))
+    return boundRead(still ?? fallback);
+  return boundRead(fallback ?? still ?? engineText);
+}
+
+/** Whether one listing holds no text the other does not already have. */
+function addsNoText(listing: string, firstScreen: string): boolean {
+  const shown = new Set(parseElements(firstScreen).map((element) => element.text));
+  return parseElements(listing).every((element) => shown.has(element.text));
+}
+
+/**
+ * Walk the current page one screenful at a time and answer with its text.
+ *
+ * Each step reads the screen after the drag has settled and keeps only the lines
+ * the previous screen did not show: the reply then holds the page in order,
+ * without the half-screen of already-read text that a per-swipe reply repeats.
+ *
+ * Returns undefined when this walk cannot answer — no window size, nothing below
+ * the chrome on the first screen, or a first drag that moved nothing — and the
+ * caller falls back to the engine's own walk.
+ */
+async function readPage(
+  state: CallState,
+  args: Record<string, unknown>,
+  firstScreen: string,
+): Promise<string | undefined> {
+  const size = await windowSize(state);
+  if (size === undefined) return undefined;
+  const requested = args['max_scrolls'];
+  const screens =
+    typeof requested === 'number' && requested > 0
+      ? Math.min(Math.floor(requested), PAGE_MAX_SCREENS)
+      : PAGE_DEFAULT_SCREENS;
+  const at = args['at'];
+  const x = Array.isArray(at) && typeof at[0] === 'number' ? at[0] : Math.round(size.width / 2);
+
+  // The first screen is the read this call already paid for: the engine was
+  // asked for one screen, not for its own walk.
+  const first = screenLines(firstScreen);
+  if (first === undefined) return undefined;
+  const deadline = Date.now() + PAGE_BUDGET_MS;
+  let page: PageText = startPage(first);
+  let walked = 0;
+  // Why the walk stopped, when that is worth saying: the bound the caller set,
+  // or the budget. Reaching the end of the page says nothing.
+  let stopped: 'max' | 'budget' | undefined;
+
+  for (let index = 1; index < screens; index += 1) {
+    if (Date.now() >= deadline) {
+      stopped = 'budget';
+      break;
+    }
+    try {
+      const result = await state.deps.engine.call(
+        'swipe',
+        {
+          from_x: x,
+          from_y: Math.round(size.height * PAGE_DRAG_FROM_FRACTION),
+          to_x: x,
+          to_y: Math.round(size.height * PAGE_DRAG_TO_FRACTION),
+          duration_ms: PAGE_DRAG_DURATION_MS,
+        },
+        { signal: state.exec.signal, timeoutMs: TAP_TIMEOUT_MS },
+      );
+      if (result.isError === true) break;
+    } catch {
+      break;
+    }
+    const screen = await settledScreenLines(state, deadline);
+    if (screen === undefined) break;
+    const next = appendPage(page, screen);
+    const step = next.steps[next.steps.length - 1];
+    if (step === undefined) break;
+    // No overlap at all means the drag outran the read and text is missing
+    // between the two screens; keep what arrived and stop rather than stitch
+    // over the hole.
+    if (step.gap) {
+      page = next;
+      walked += 1;
+      break;
+    }
+    // Nothing survived the drag higher up: the screen repainted (a carousel, a
+    // clock, a live widget) but the page did not move. Counting that as a screen
+    // is how a walk reports screens it never scrolled — measured on Safari.
+    if (!step.moved) break;
+    // A screen that moved but brought nothing new: the page is at its end.
+    if (step.added.length === 0) break;
+    page = next;
+    walked += 1;
+    if (index === screens - 1) stopped = 'max';
+  }
+
+  // A page whose first drag moved nothing is left to the engine's walk: only the
+  // caller knows whether that is the end of the page or a surface that ignores a
+  // drag, and the engine's scroll is the other way to find out. A caller who
+  // asked for a single screen did not ask for a walk at all.
+  if (walked === 0 && screens > 1) return undefined;
+
+  return formatPage(page.lines, page.steps.length, page.gaps, stopped);
+}
+
+/**
+ * The text of a page read: the lines in reading order, then the one line that
+ * says what the reply is and how far it went.
+ *
+ * The points are deliberately not carried: every screen after the first was read
+ * after the page moved, so the points of the page's own lines are gone, and a tap
+ * needs the screen in front of it — which a plain read answers.
+ */
+function formatPage(
+  lines: readonly PageLine[],
+  screens: number,
+  gaps: number,
+  stopped?: 'max' | 'budget' | 'no-move',
+): string {
+  const meta = [
+    `screens=${screens}`,
+    gaps > 0 ? `gaps=${gaps}` : undefined,
+    stopped === undefined ? undefined : `stopped=${stopped}`,
+  ]
+    .filter((part): part is string => part !== undefined)
+    .join(' ');
+  const notes = [
+    gaps > 0
+      ? 'a screen shared no text with the one before it, so lines may be missing at that join'
+      : undefined,
+    stopped === 'no-move'
+      ? 'a drag did not move this page: it may already be at its end, or this surface does not answer a drag — read it with `iphone_swipe` if you know there is more'
+      : undefined,
+  ].filter((part): part is string => part !== undefined);
+  return [
+    'Page text, one screen at a time (in reading order, text only; read the screen plainly for its points):',
+    ...lines.map((line) => `- "${line.text}"`),
+    notes.length === 0 ? `_meta: ${meta}` : `_meta: ${meta} — ${notes.join('; ')}.`,
+  ].join('\n');
+}
+
+/**
+ * The engine's own walk, for the surfaces where a drag does not scroll.
+ *
+ * Costs what it always cost — a few seconds per screenful — and reports its
+ * lines in screen order rather than page order, which is why it is the fallback
+ * and not the default. Returns undefined when the engine cannot walk either, so
+ * the caller keeps the screen it already has instead of an empty page.
+ */
+async function engineWalk(
+  state: CallState,
+  args: Record<string, unknown>,
+): Promise<string | undefined> {
+  const request: Record<string, unknown> = { omit_screenshot: true, scroll: true };
+  const max = args['max_scrolls'];
+  if (typeof max === 'number' && max > 0) request['max_scrolls'] = max;
+  try {
+    const result = await state.deps.engine.call(SCREEN_TOOL, request, {
+      signal: state.exec.signal,
+      timeoutMs: ENGINE_WALK_TIMEOUT_MS,
+    });
+    const text = readResult(result).text;
+    return text.trim() === '' ? undefined : text;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * One screen's text lines, in the order the engine listed them.
+ *
+ * The status bar is dropped. Its clock ticks between two screens of the same
+ * page, which would read as new text on every step and defeat both the end check
+ * and the overlap; the nav row above the page is the app's own chrome, not the
+ * page. A page's own title sits below that.
+ */
+async function readScreenLines(
+  state: CallState,
+  settleMs: number,
+): Promise<PageLine[] | undefined> {
+  const detail = await readScreenDetail(state.deps, state.exec, settleMs, true);
+  if (detail === null || detail.read.status !== 'ok') return undefined;
+  return screenLines(detail.text);
+}
+
+/**
+ * The next screen, read only once the scroll has landed.
+ *
+ * Content follows a drag at roughly 140 points per second, so a drag across most
+ * of the window can still be moving a second after the gesture ends. Reading
+ * mid-scroll would stitch a half-drawn screen into the page, so the read repeats
+ * until two in a row agree.
+ */
+async function settledScreenLines(
+  state: CallState,
+  deadline: number,
+): Promise<PageLine[] | undefined> {
+  let previous = await readScreenLines(state, PAGE_SETTLE_MS);
+  if (previous === undefined) return undefined;
+  for (let attempt = 0; attempt < PAGE_SETTLE_ATTEMPTS; attempt += 1) {
+    if (Date.now() >= deadline) return previous;
+    await delay(PAGE_SETTLE_DELAY_MS, state.exec);
+    const next = await readScreenLines(state, PAGE_SETTLE_MS);
+    if (next === undefined) return previous;
+    if (sameLines(previous, next)) return next;
+    previous = next;
+  }
+  return previous;
+}
+
+/** Whether two reads of the same screen agree, text and position, in order. */
+function sameLines(a: readonly PageLine[], b: readonly PageLine[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every((line, index) => line.text === b[index]?.text && line.y === b[index]?.y)
+  );
+}
+
+/**
+ * A listing's lines below the status bar and the app's chrome, in listed order.
+ *
+ * The positions come along: the next screen is judged by whether these lines
+ * moved up, not by whether anything on the screen changed.
+ */
+function screenLines(listing: string): PageLine[] | undefined {
+  const lines = parseElements(listing).filter(
+    (element): element is { text: string; y: number } =>
+      element.y !== undefined && element.y >= CHROME_MAX_Y_PT,
+  );
+  return lines.length === 0 ? undefined : lines.map((line) => ({ text: line.text, y: line.y }));
 }
 
 /**
@@ -413,7 +709,12 @@ function readBody(spec: ToolSpec, args: Record<string, unknown>, text: string): 
  * the app sat on the screen the whole time. Naming the working primitive is the
  * difference between one failed call and a wrong plan.
  */
-function gestureNote(spec: ToolSpec, text: string, surface = ''): string | undefined {
+function gestureNote(
+  spec: ToolSpec,
+  text: string,
+  surface = '',
+  args: Record<string, unknown> = {},
+): string | undefined {
   if (
     spec.name === 'iphone_swipe' &&
     /did not move|gesture is not reaching|did not lead to another screen/.test(text)
@@ -423,11 +724,17 @@ function gestureNote(spec: ToolSpec, text: string, surface = ''): string | undef
   if (spec.name === 'iphone_scroll_to' && /taps changed nothing/.test(text)) {
     return 'The status-bar tap that jumps to the top is a behaviour an app has to opt into, and this one ignored it, so the page is still where it was. Scroll up with `iphone_scroll_to` and `direction: "up"` instead of asking for the top.';
   }
-  if (spec.name === 'iphone_launch' && /were not seen on screen|paste did not reach/i.test(text)) {
-    return 'Launching by name pastes the name into Spotlight, and that paste is what failed — retrying it fails the same way. If the app is already on the screen as a suggestion or an icon, `iphone_tap` it; otherwise swipe through the Home Screen pages and tap its icon.';
+  if (
+    spec.name === 'iphone_launch' &&
+    /were not seen on screen|paste did not reach|spotlight (lists no app|did not show)/i.test(text)
+  ) {
+    return 'Launching by name goes through Spotlight, and that is what failed — retrying it fails the same way. "Not installed" is the engine\'s guess, not a fact: an app inside a folder, or on a later Home Screen page, is invisible to Spotlight. Swipe through the Home Screen pages (opening the likely folder) and tap its icon; `iphone_screen` reads the labels for you.';
   }
+  // Only a tap by name can have landed on a name: a tap given a point was already
+  // aimed at a place, and advice to move it thirty points up would be noise.
   if (
     spec.name === 'iphone_tap' &&
+    tappedLabel(args) !== undefined &&
     /did not reach the iPhone|the screen read the same before and after|no text change/.test(
       `${text}\n${surface}`,
     )
@@ -438,9 +745,13 @@ function gestureNote(spec: ToolSpec, text: string, surface = ''): string | undef
 }
 
 /** Turn an engine failure into the reply the model reads, adding what to do next. */
-function modelError(spec: ToolSpec, error: unknown): EngineError {
+function modelError(
+  spec: ToolSpec,
+  error: unknown,
+  args: Record<string, unknown> = {},
+): EngineError {
   const base = toModelError(error);
-  const extra = gestureNote(spec, base.message);
+  const extra = gestureNote(spec, base.message, '', args);
   if (extra === undefined) return base;
   return new EngineError(base.code, `${base.message}\n\n${extra}`, {
     ...(base.hint === undefined ? {} : { hint: base.hint }),
@@ -536,6 +847,11 @@ async function windowSize(
   }
 }
 
+/** The sentence a retried tap reports when the control above the name opened. */
+function controlOpenedNote(label: string): string {
+  return `"${label}" is the name drawn under a control, and the name itself does not respond: this call tapped the control above it, and the screen changed.`;
+}
+
 /**
  * Tap the control a label names, and read the screen it led to.
  *
@@ -563,6 +879,74 @@ async function tapControl(state: CallState, label: string): Promise<ScreenRead |
   }
   const settled = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
   return settled?.read ?? null;
+}
+
+/**
+ * Tap the app a launch could not open, wherever the screen draws it.
+ *
+ * A launch by name goes through Spotlight, and the app is often already on the
+ * screen the failure left behind — as a suggestion, as a result row, as an icon.
+ * `tapPointsFor` names the point the row implies (the name inside a result row,
+ * the control above a Home Screen name), and the other point is tried after a
+ * miss: one wasted tap is cheaper than telling the model to go hunting for an
+ * icon that is already on the screen.
+ *
+ * Returns the read that changed, or null when neither point moved the screen.
+ * Nothing is sent when the label is not on the screen at all.
+ */
+async function tapAppOnScreen(
+  state: CallState,
+  name: string,
+  listing: string,
+  before: ScreenRead | null,
+): Promise<ScreenRead | null> {
+  for (const point of tapPointsFor(listing, name)) {
+    try {
+      const result = await state.deps.engine.call(
+        TAP_TOOL,
+        { x: point.x, y: point.y },
+        { signal: state.exec.signal, timeoutMs: TAP_TIMEOUT_MS },
+      );
+      if (result.isError === true) return null;
+    } catch {
+      return null;
+    }
+    const settled = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
+    if (settled === null) return null;
+    // The miss has to be proven before the other point is tapped: a tap that did
+    // open the app only looks like a miss while the mirror is still showing the
+    // old frame, and the second point would land somewhere in the new screen.
+    const confirmed = await confirmAfter(before, settled.read, state.deps, state.exec);
+    if (confirmed === null || confirmed.status !== 'ok') return null;
+    if (
+      before === null ||
+      before.status !== 'ok' ||
+      diffScreen(before.elements, confirmed.elements, state.deps.deltaMax).changed
+    ) {
+      return confirmed;
+    }
+  }
+  return null;
+}
+
+/**
+ * Finish a launch whose paste was held behind the iPhone's permission prompt.
+ *
+ * Answering the prompt only lets the paste through: the name lands in Spotlight
+ * and its results appear, but no app opens. The engine has already given up (or
+ * reported the call as done) by then, so the launch is finished here, by tapping
+ * the result the paste produced — the same act the caller asked for.
+ */
+async function finishHeldLaunch(
+  state: CallState,
+  before: ScreenRead | null,
+): Promise<ScreenRead | null> {
+  if (state.upstream !== 'launch_app') return null;
+  const name = state.upstreamArgs['name'];
+  if (typeof name !== 'string' || name.trim() === '') return null;
+  const detail = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS, true);
+  if (detail === null) return null;
+  return tapAppOnScreen(state, name.trim(), detail.text, before);
 }
 
 /** The text a call is supposed to put on the phone, for paste verification. */
@@ -642,29 +1026,57 @@ async function recover(
 
   const after = detail?.read ?? null;
 
-  // A launch pastes the app name into Spotlight, and that paste can fail while
-  // the app is on the screen the whole time. Tap the app instead of reporting a
-  // dead end: this is the second-most expensive trap in the surface, because the
-  // retry the reply asks for fails the same way.
+  // A launch works by pasting the name into Spotlight, and that path fails in
+  // more than one way: the paste may not land, or Spotlight may answer with
+  // something that is not the app. Either way the app is often already on the
+  // screen — one measured run spent two calls and a screenshot getting into
+  // WeChat after "Spotlight lists no app as its top result", which reads as "not
+  // installed" and was not what happened. Tapping the app is the same act the
+  // user asked for. A refusal from the engine's own permissions config is not:
+  // that one is policy, and working around it is not this plugin's job.
   if (
     state.upstream === 'launch_app' &&
-    /were not seen on screen|paste did not reach/i.test(text)
+    !/blocked by|deny list|denylist|driving mode|allowed apps/i.test(text)
   ) {
     const name = state.upstreamArgs['name'];
-    if (typeof name === 'string' && name.trim() !== '') {
-      const retried = await tapControl(state, name.trim());
+    if (typeof name === 'string' && name.trim() !== '' && detail !== null) {
+      const tapped = await tapAppOnScreen(state, name.trim(), detail.text, after);
+      if (tapped !== null) {
+        return {
+          kind: 'success',
+          note: `Launching "${name.trim()}" goes through Spotlight and that did not open it; this call tapped the app where it sits on the screen, and the screen changed.`,
+          after: tapped,
+        };
+      }
+    }
+  }
+
+  // `expect_change` turns a tap that changed nothing into an engine error, which
+  // skips the success path where the dead-tap retry lives. So the retry has to
+  // live here too — otherwise the one call that proves a tap's effect is the one
+  // call that never gets the retry that makes it work. Measured: a tap on a
+  // Home Screen folder's name reported "the screen read the same before and
+  // after", and the folder opened only when the point was tapped by hand.
+  if (state.upstream === 'tap') {
+    const label = tappedLabel(state.upstreamArgs);
+    if (label !== undefined && before !== null && before.status === 'ok' && after !== null) {
       if (
-        retried !== null &&
-        retried.status === 'ok' &&
-        (after === null ||
-          after.status !== 'ok' ||
-          diffScreen(after.elements, retried.elements, state.deps.deltaMax).changed)
+        after.status === 'ok' &&
+        diffScreen(before.elements, after.elements, state.deps.deltaMax).changed
       ) {
         return {
           kind: 'success',
-          note: `Launching "${name.trim()}" pastes the name into Spotlight, and that paste did not land; this call tapped the app on the screen instead, and the screen changed.`,
-          after: retried,
+          note: `The engine read no change after tapping "${label}", but the screen had changed: this call reports the screen as it is.`,
+          after,
         };
+      }
+      const retried = await tapControl(state, label);
+      if (
+        retried !== null &&
+        retried.status === 'ok' &&
+        diffScreen(before.elements, retried.elements, state.deps.deltaMax).changed
+      ) {
+        return { kind: 'success', note: controlOpenedNote(label), after: retried };
       }
     }
   }

@@ -663,21 +663,26 @@ describe('new tool mappings', () => {
     });
   });
 
-  it('scrolls inside a list when at is given with scroll', async () => {
-    const { engine, calls } = stubEngine((name) =>
-      TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),
+  it('walks the page itself and drags with the x the caller gave', async () => {
+    const listing = ['Screen elements (tap coordinates in points):', '- "正文" at (100, 200)'].join(
+      '\n',
     );
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      return TEXT(name === 'describe_screen' ? listing : 'ok');
+    });
     const screen = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
     await screen.execute(
       { scroll: true, max_scrolls: 3, at: [100, 400], settle_ms: 0 },
       { signal: SIGNAL },
     );
-    expect(calls.find((call) => call.name === 'describe_screen')?.args).toEqual({
-      omit_screenshot: true,
-      scroll: true,
-      max_scrolls: 3,
-      at: [100, 400],
-      settle_ms: 0,
+    // One screen from the engine, not the engine's own walk: the plugin walks.
+    expect(calls[0]?.args).toEqual({ omit_screenshot: true, settle_ms: 0 });
+    // The drag runs at the x the caller named, over most of the window height.
+    expect(calls.find((call) => call.name === 'swipe')?.args).toMatchObject({
+      from_x: 100,
+      to_x: 100,
     });
   });
 
@@ -857,6 +862,34 @@ describe('paste-permission prompt', () => {
       'describe_screen',
     ]);
     expect(calls[3]?.args).toEqual({ text: '允许粘贴' });
+  });
+
+  it('finishes a launch that the answered prompt left on the search screen', async () => {
+    // Measured: the prompt was answered, the paste landed, Spotlight listed 微信,
+    // and the call reported "the paste landed" with the app still unopened.
+    const RESULTS = [
+      'Screen elements (tap coordinates in points):',
+      '- "最佳搜索结果" at (57, 100)',
+      '- "微信" at (74, 200)',
+      '- "企业微信" at (74, 260)',
+    ].join('\n');
+    const APP = surfaceListing(['微信', '聊天']);
+    let describes = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'launch_app') return TEXT('Launched 微信');
+      if (name === 'tap') return TEXT('Tapped');
+      describes += 1;
+      if (describes === 1) return TEXT(PROMPT);
+      return TEXT(describes < 4 ? RESULTS : APP);
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ app: '微信' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    const taps = calls.filter((call) => call.name === 'tap').map((call) => call.args);
+    expect(taps).toEqual([{ text: '允许粘贴' }, { x: 74, y: 200 }]);
+    expect(value.text).toContain('tapped the result');
+    expect(value.text).toContain('聊天');
   });
 
   it('retries typing once when the answered paste still did not land', async () => {
@@ -1131,8 +1164,8 @@ describe('what to try when a gesture cannot work', () => {
       () => undefined,
       (reason: unknown) => reason,
     );
-    expect((error as EngineError).message).toContain('pastes the name into Spotlight');
-    expect((error as EngineError).message).toContain('`iphone_tap` it');
+    expect((error as EngineError).message).toContain('goes through Spotlight');
+    expect((error as EngineError).message).toContain('invisible to Spotlight');
   });
 });
 
@@ -1169,7 +1202,7 @@ describe('a launch whose paste did not land', () => {
       if (name === 'launch_app') return ERROR(PASTE_FAILED);
       if (name === 'tap') return TEXT('Tapped');
       describes += 1;
-      return TEXT(describes < 3 ? ROW : surfaceListing(['微信', '聊天']));
+      return TEXT(describes < 2 ? ROW : surfaceListing(['微信', '聊天']));
     });
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
     const value = (await definition.execute({ app: '微信' }, { signal: SIGNAL })) as {
@@ -1178,7 +1211,59 @@ describe('a launch whose paste did not land', () => {
     const taps = calls.filter((call) => call.name === 'tap');
     expect(taps).toHaveLength(1);
     expect(taps[0]?.args).toEqual({ x: 74, y: 159 });
-    expect(value.text).toContain('tapped the app on the screen instead');
+    expect(value.text).toContain('tapped the app where it sits on the screen');
+  });
+
+  it('opens an app Spotlight already shows instead of sending the model home', async () => {
+    // The measured failure: the launch's paste did not land, and the app sat in a
+    // Spotlight result row the whole time. The row is the control there, so the
+    // tap belongs on the name itself — not thirty points above it, and not on a
+    // Home Screen page the app may not even be on.
+    const SEARCH = [
+      'Screen elements (tap coordinates in points):',
+      '- "Safari" at (74, 200)',
+      '- "浏览器" at (74, 224)',
+    ].join('\n');
+    let describes = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'launch_app') return ERROR(PASTE_FAILED);
+      if (name === 'tap') return TEXT('Tapped');
+      describes += 1;
+      return TEXT(describes < 2 ? SEARCH : surfaceListing(['Wikipedia', '微信']));
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ app: 'Safari' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(calls.filter((call) => call.name === 'tap').map((call) => call.args)).toEqual([
+      { x: 74, y: 200 },
+    ]);
+    expect(value.text).toContain('tapped the app where it sits on the screen');
+  });
+
+  it('falls back to the icon when the name itself does nothing', async () => {
+    // Two icons on the last Home Screen page are not a row of icons by the row
+    // test, so the name is tried first and the icon above it after that miss.
+    const TWO = [
+      'Screen elements (tap coordinates in points):',
+      '- "计算器" at (60, 400)',
+      '- "设置" at (200, 400)',
+    ].join('\n');
+    let taps = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'launch_app') return ERROR(PASTE_FAILED);
+      if (name === 'tap') {
+        taps += 1;
+        return TEXT('Tapped');
+      }
+      return TEXT(taps < 2 ? TWO : surfaceListing(['设置', '通用']));
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    await definition.execute({ app: '设置' }, { signal: SIGNAL });
+    expect(calls.filter((call) => call.name === 'tap').map((call) => call.args)).toEqual([
+      { x: 200, y: 400 },
+      { x: 200, y: 370 },
+    ]);
   });
 
   it('still fails honestly when the app is nowhere on the screen', async () => {
@@ -1190,7 +1275,7 @@ describe('a launch whose paste did not land', () => {
       () => undefined,
       (reason: unknown) => reason,
     );
-    expect((error as EngineError).message).toContain('pastes the name into Spotlight');
+    expect((error as EngineError).message).toContain('goes through Spotlight');
     expect(calls.filter((call) => call.name === 'tap')).toHaveLength(0);
   });
 });
@@ -1244,5 +1329,315 @@ describe('a to_top whose status-bar taps were ignored', () => {
       text: string;
     };
     expect(value.text).toContain('already at its top');
+  });
+});
+
+describe('walking a page', () => {
+  const screen = (...lines: string[]): string =>
+    ['Screen elements (tap coordinates in points):', ...lines].join('\n');
+  const row = (text: string, y: number): string => `- "${text}" at (170, ${y})`;
+  const CLOCK = '- "13:14" at (68, 61)';
+
+  /** Three screens of one article, each overlapping the next by one line. */
+  const SCREENS = [
+    screen(CLOCK, row('标题', 130), row('第一段', 200), row('第二段', 260)),
+    screen(CLOCK, row('第二段', 130), row('第三段', 200), row('第四段', 260)),
+    screen(CLOCK, row('第四段', 130), row('结尾', 200)),
+  ];
+
+  /** A page that answers each drag with the next screen. */
+  function walkStub(screens: readonly string[]): Stub & { swipes: () => number } {
+    let swipes = 0;
+    const stub = stubEngine((name, args) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') {
+        swipes += 1;
+        return TEXT('Swiped');
+      }
+      if (args['scroll'] === true) {
+        return TEXT(
+          [
+            'Screen elements (page-absolute tap coordinates in points):',
+            row('引擎自己翻', 200),
+          ].join('\n'),
+        );
+      }
+      const index = Math.min(swipes, screens.length - 1);
+      return TEXT(screens[index] ?? '');
+    });
+    return { ...stub, swipes: () => swipes };
+  }
+
+  it('answers in reading order, one screen at a time, without repeating lines', async () => {
+    const { engine, calls } = walkStub(SCREENS);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute(
+      { scroll: true, max_scrolls: 3 },
+      { signal: SIGNAL },
+    )) as {
+      text: string;
+    };
+    const lines = value.text.split('\n').filter((line) => line.startsWith('- "'));
+    expect(lines).toEqual([
+      '- "标题"',
+      '- "第一段"',
+      '- "第二段"',
+      '- "第三段"',
+      '- "第四段"',
+      '- "结尾"',
+    ]);
+    // The status bar ticks and the nav row are not part of the page.
+    expect(value.text).not.toContain('13:14');
+    expect(value.text).toContain('screens=3');
+    expect(calls.filter((call) => call.name === 'swipe')).toHaveLength(2);
+  });
+
+  it('walks three screens when the caller names no bound', async () => {
+    const { engine, calls } = walkStub(SCREENS);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(calls.filter((call) => call.name === 'swipe')).toHaveLength(2);
+    expect(value.text).toContain('_meta: screens=3');
+  });
+
+  it("says when the caller's bound stopped the walk, and not when the page ended", async () => {
+    const { engine } = walkStub(SCREENS.slice(0, 2));
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute(
+      { scroll: true, max_scrolls: 5 },
+      { signal: SIGNAL },
+    )) as {
+      text: string;
+    };
+    // Two screens exist; the third drag found the page at its end.
+    expect(value.text).toContain('_meta: screens=2');
+    expect(value.text).not.toContain('stopped=');
+  });
+
+  it('reads one screen when that is all the caller asked for', async () => {
+    const { engine, calls } = walkStub(SCREENS);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute(
+      { scroll: true, max_scrolls: 1 },
+      { signal: SIGNAL },
+    )) as {
+      text: string;
+    };
+    expect(value.text).toContain('_meta: screens=1');
+    expect(calls.filter((call) => call.name === 'swipe')).toHaveLength(0);
+  });
+
+  it('falls back to the engine walk when a drag does not scroll the surface', async () => {
+    const { engine, calls } = stubEngine((name, args) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      if (args['scroll'] === true) {
+        return TEXT(
+          [
+            'Screen elements (page-absolute tap coordinates in points):',
+            row('引擎自己翻', 200),
+          ].join('\n'),
+        );
+      }
+      return TEXT(SCREENS[0] ?? '');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    // The engine's own answer, in the shape the engine gives it.
+    expect(value.text).toContain('page-absolute tap coordinates');
+    expect(value.text).toContain('引擎自己翻');
+    expect(calls.filter((call) => call.name === 'swipe')).toHaveLength(1);
+  });
+
+  it('keeps the screen it already has when neither walk can read', async () => {
+    const { engine } = stubEngine((name, args) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      if (args['scroll'] === true) throw new Error('the engine cannot walk this page');
+      return TEXT(SCREENS[0] ?? '');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    // The single screen the call already paid for, not an empty page.
+    expect(value.text).toContain('- "第一段"');
+    expect(value.text).toContain('_meta: screens=1 stopped=no-move');
+  });
+
+  it('prefers the screen itself to an engine walk that adds nothing', async () => {
+    const { engine } = stubEngine((name, args) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      // The engine's own walk, de-duplicated the way its ScrollDedup does.
+      if (args['scroll'] === true) return TEXT(screen(CLOCK, row('标题', 130), row('第一段', 200)));
+      return TEXT(SCREENS[0] ?? '');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    // Our own read has every line the engine's walk kept, and the one it dropped.
+    expect(value.text).toContain('Page text');
+    expect(value.text).toContain('- "第二段"');
+    expect(value.text).not.toContain('page-absolute');
+  });
+
+  it('stops at a join with no shared text and says lines may be missing', async () => {
+    const { engine } = walkStub([
+      screen(CLOCK, row('第一段', 200), row('第二段', 260)),
+      screen(CLOCK, row('毫无交集', 600)),
+      screen(CLOCK, row('再往后', 600)),
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('gaps=1');
+    expect(value.text).toContain('may be missing');
+    // The walk stopped at the broken join instead of stitching over it.
+    expect(value.text).not.toContain('再往后');
+  });
+});
+
+describe('a list page read', () => {
+  it('says which things share a line, so a time keeps its own card', async () => {
+    const feed = [
+      'Screen elements (tap coordinates in points):',
+      '- "新智元" at (74, 189)',
+      '- "2小时前" at (300, 189)',
+      '- "菜鸟教程" at (74, 231)',
+      '- "5分钟前" at (300, 231)',
+    ].join('\n');
+    const { engine } = stubEngine(() => TEXT(feed));
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
+    const value = (await definition.execute({}, { signal: SIGNAL })) as { text: string };
+    expect(value.text).toContain('Lines that hold more than one thing');
+    expect(value.text).toContain('189: 新智元 · 2小时前');
+    // The listing itself is untouched: points are still there for taps.
+    expect(value.text).toContain('- "新智元" at (74, 189)');
+  });
+});
+
+describe('a tap the engine called a no-op', () => {
+  const ROW = [
+    'Screen elements (tap coordinates in points):',
+    '- "社交网络" at (58, 165)',
+    '- "网购支付" at (135, 165)',
+    '- "工作！" at (215, 165)',
+    '- "学习" at (286, 165)',
+  ].join('\n');
+  const FOLDER = surfaceListing(['社交网络', '知乎', '微信']);
+
+  it('retries at the control even when the failure came from `expect_change`', async () => {
+    // Measured: with `expect_change: true` the engine turns "the screen read the
+    // same" into an error, which skipped the success path's dead-tap retry — so
+    // the call the model used to prove a tap needed never reached the icon.
+    let taps = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'tap') {
+        taps += 1;
+        return taps === 1
+          ? ERROR('The screen read the same before and after tapping "社交网络"')
+          : TEXT('Tapped');
+      }
+      return TEXT(taps < 2 ? ROW : FOLDER);
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const value = (await definition.execute(
+      { text: '社交网络', expect_change: true },
+      { signal: SIGNAL },
+    )) as { text: string };
+    expect(value.text).toContain('tapped the control above it');
+    expect(calls.filter((call) => call.name === 'tap').map((call) => call.args)).toEqual([
+      { text: '社交网络', expect_change: true },
+      { x: 58, y: 135 },
+    ]);
+  });
+
+  it("reports the screen when the engine's no-change verdict was stale", async () => {
+    let reads = 0;
+    const { engine } = stubEngine((name) => {
+      if (name === 'tap') return ERROR('The screen read the same before and after tapping "设置"');
+      reads += 1;
+      // The before-read sees one screen; the read after the tap sees another.
+      return TEXT(
+        reads === 1 ? surfaceListing(['搜索', '设置']) : surfaceListing(['设置', '通用']),
+      );
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const value = (await definition.execute({ text: '设置' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('the screen had changed');
+    expect(value.text).toContain('通用');
+  });
+});
+
+describe('a launch the engine refuses', () => {
+  it('does not tap around a permissions refusal', async () => {
+    const { engine, calls } = stubEngine((name) =>
+      name === 'launch_app'
+        ? ERROR('App "WeChat" is blocked by deny list in permissions config.')
+        : TEXT(
+            ['Screen elements (tap coordinates in points):', '- "微信" at (74, 189)'].join('\n'),
+          ),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const error = await definition.execute({ app: '微信' }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).toContain('blocked by deny list');
+    expect(calls.filter((call) => call.name === 'tap')).toHaveLength(0);
+  });
+});
+
+describe('a launch Spotlight could not answer', () => {
+  it('says where an app Spotlight cannot see may still be', async () => {
+    const { engine } = stubEngine((name) =>
+      name === 'launch_app'
+        ? ERROR(
+            "Spotlight lists no app as its top result for '微信', so Return was not pressed: pressing it would open a web suggestion or an App Store page.",
+          )
+        : TEXT(surfaceListing(['搜索', '设置'])),
+    );
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const error = await definition.execute({ app: '微信' }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect((error as EngineError).message).toContain('invisible to Spotlight');
+    expect((error as EngineError).message).toContain('folder');
+  });
+});
+
+describe('a tap the plugin retried itself', () => {
+  it('does not keep the engine sentence that says nothing happened', async () => {
+    const row = [
+      'Screen elements (tap coordinates in points):',
+      '- "社交网络" at (74, 189)',
+      '- "学习" at (140, 189)',
+      '- "工作" at (230, 189)',
+    ].join('\n');
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'tap') return TEXT('1. PASS tap: "社交网络" (0.7s) — matched via exact');
+      // The tap on the name changes nothing; the tap above it opens the folder.
+      const taps = calls.filter((call) => call.name === 'tap').length;
+      return TEXT(taps <= 1 ? row : surfaceListing(['微信', '知乎', '小红薯']));
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
+    const value = (await definition.execute({ text: '社交网络' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    // The stale claim is annotated rather than left to contradict the note, and
+    // the "aim at the icon" advice is not given for a tap that already worked.
+    expect(value.text).not.toContain('If the tap should change it');
+    expect(value.text).toContain('tapped the control above it');
+    expect(value.text).not.toContain('often landed on an icon');
   });
 });

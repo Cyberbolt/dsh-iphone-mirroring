@@ -139,7 +139,7 @@ describe('tool surface', () => {
     // run from spending its budget on swipes that cannot scroll a web view: the
     // reading order of a page read, the drag speed that makes a swipe useless for
     // distance, and the status-bar tap behind `to_top`. Measured now: 11,987 (en
-    // core), 9,785 (zh core), 5,783 (en advanced).
+    // core), 9,788 (zh core), 5,783 (en advanced), before the plugin-side page walk.
     expect(payload(selectSpecs(false), 'en')).toBeLessThanOrEqual(12_100);
     expect(payload(selectSpecs(false), 'zh')).toBeLessThanOrEqual(9_800);
     expect(

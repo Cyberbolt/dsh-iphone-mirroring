@@ -38,20 +38,33 @@ export interface ScreenElement {
   readonly y?: number;
 }
 
+/** How a listing is read into elements. */
+export interface ParseOptions {
+  /**
+   * Drop repeat occurrences of one text; on by default.
+   *
+   * The listing itself repeats text all the time — two chats both show "14:31" —
+   * and a caller that groups elements by their line has to see both occurrences,
+   * because each one belongs to a different line.
+   */
+  readonly unique?: boolean;
+}
+
 /**
  * Extract screen elements in screen order, keeping the tap point when the
  * listing has one. The point matters to callers that must *act* on an element
  * they did not choose themselves — the paste-permission prompt is answered by
  * text first and by coordinate second, and `text_only` listings have no point.
  */
-export function parseElements(text: string): ScreenElement[] {
+export function parseElements(text: string, options: ParseOptions = {}): ScreenElement[] {
+  const unique = options.unique ?? true;
   const seen = new Set<string>();
   const elements: ScreenElement[] = [];
   for (const raw of text.split('\n')) {
     const match = ELEMENT_RE.exec(raw.trim());
     if (match === null) continue;
     const value = normalizeElement(match[1] ?? '');
-    if (value === '' || seen.has(value)) continue;
+    if (value === '' || (unique && seen.has(value))) continue;
     seen.add(value);
     const x = match[2] === undefined ? undefined : Number(match[2]);
     const y = match[3] === undefined ? undefined : Number(match[3]);

@@ -187,26 +187,81 @@ addition with a removal that is one edit away ("淘寶" vs "淘宝"), so neither
 that a label which really changed by one glyph reads as no change; the `Visible` line still shows the
 new text.
 
-### What a page read's order actually is
+### How a page read is walked
 
-`scroll: true` reads a page the way a person would: viewport by viewport, collecting every line it
-meets. It reports those lines sorted by their `y` — and that `y` is the point **in the viewport the line
-was seen in**, not down the page: two viewports' worth of points land in the same 0-766 range. The
-lines of screen one and screen two therefore interleave, and the listing reads as two texts shuffled
-together.
+The engine can walk a page for you (`describe_screen` with `scroll`), and it reports that walk in
+screen order: the lines of one viewport and the lines of the next already share the same `y` range, so
+they interleave, and reading order cannot be recovered afterwards. Measured on a real WeChat article
+(`scroll_count=2`, `total_offset=555`): the first viewport's lines ran from y=127 to y=681, the second's
+from y=425 to y=681, all in one ascending list. Sorting by `y` is what the engine already did; there is
+no page offset to sort by.
 
-That looks like a formatting bug, and sorting is not the fix because sorting by `y` is exactly what the
-engine already did. Measured on a real WeChat article (`scroll_count=2`, `total_offset=555`): the first
-viewport's lines ran from y=127 to y=681, the second viewport's from y=425 to y=681, and the whole
-listing was in ascending `y`. The plugin hands the lines on in that order, and says what the order
-means: a bag of lines, not flowing prose.
+So `scroll: true` is walked by the plugin instead, and the engine's walk is kept as the fallback for
+surfaces where a drag does not scroll:
 
-What the plugin does change is the room a page read gets. It is bounded by `READ_LIMIT` (12,000
-characters) instead of the 4,000 a glance gets, because at the glance limit a single article was cut
-after its opening and the model went scrolling after text that had already arrived.
+1. The engine is asked for **one** screen, with points. That first read is the read the call already
+   pays for, so the walk costs nothing extra to start.
+2. The plugin drags most of the window and reads the next screen, then keeps only the lines the
+   previous screen did not show. Measured on a WeChat article: a drag from 85% to 12% of the window
+   (559 points of finger travel, 400 ms) moved the page 476 points, 62% of the window — against the
+   390 points, 51%, that a 400-point drag by hand produced, and without the momentum a flick adds.
+   The screens overlap on purpose — the overlap is what keeps a line from falling between two reads,
+   and it is also the check on the join: a screen that shares nothing with the one before it means the
+   drag outran the read, so the walk stops and the reply says lines may be missing at that join
+   instead of presenting a page with a silent hole.
+3. The status bar is dropped from every screen. Its clock ticks between screens, which would read as
+   new text on every step and defeat both the end check and the overlap.
+4. The read after each drag repeats until two reads agree. Content follows a drag at about 140 points
+   per second, so a drag across most of the window can still be moving a second later, and a mid-scroll
+   frame stitched into the page would be worse than a slow read.
+5. A screen only counts if the page **moved**: a line the previous screen also showed has to be higher
+   up now. "Anything new on screen?" is not the test, because a carousel banner, a clock and a live
+   widget all change while the page stands still. Measured on Safari: the banner rotated on every read,
+   so a walk that asked only for new text reported three screens without ever scrolling one — the
+   reply said `screens=3` and the page never left its top.
+6. The walk has a budget (40 seconds) and stops inside it with what it has. The tool's own timeout is
+   90 seconds, and a measured `max_scrolls: 8` walk ran into it and returned nothing at all — every
+   screen it had paid for was lost with the error.
 
-Reading order comes from the unit rather than from the listing: one `describe_screen` is one viewport,
-in order, top to bottom, and that holds after any scroll. A long article reads as read, swipe, read.
+When the first drag moves nothing there is no join to make, and the engine's own walk answers instead —
+bounded at 40 seconds, because it can be just as slow; when that fails too, the screen the call already
+paid for is what comes back, in the plugin's own shape with `stopped=no-move` so a short page is not
+mistaken for a walk that was cut. The engine's walk also de-duplicates by text, and a list repeats text
+across its lines (three chats showing `16:37`), so when its answer holds nothing the screen did not
+already have, the screen itself is what the reply carries. The reply carries the page as text plus a `_meta:` line saying how many
+screens it took, and whether the caller's bound or the budget is what ended the walk (`stopped=`) — so
+a short page is never confused with a walk that was cut. The points are deliberately left out: every screen after the first was read after the
+page moved, so the points of the page's own lines are gone, and a tap needs the screen in front of it —
+which is a plain read away.
+
+A page read is bounded by `READ_LIMIT` (12,000 characters) instead of the 4,000 a glance gets: at the
+glance limit a single article was cut after its opening, and the model went scrolling after text that
+had already arrived.
+
+### A line of the screen, not just an element
+
+A list or an inbox draws an account's name and the time it was received on one line, at the same `y`.
+An element listing flattens that: the name and the time arrive as two entries among forty, and which
+card the time belongs to is gone. A measured acceptance run lost a screenshot to exactly this.
+
+So a screen read keeps the listing as the engine gave it — points included, because taps need them —
+and adds `Lines that hold more than one thing` under it: every row that carries more than one element,
+its `y`, and what is on it from left to right. Rows above `CHROME_MAX_Y_PT` are left out, since the
+status bar is the one row nobody is asking about, and a screen with one thing per line (an article, a
+dialog, a settings list) adds nothing at all.
+
+Two measured details decide whether that block can be trusted. Rows are joined by distance, not by
+`floor(y / 8)`: a chat's name sits at y=173 and its time at y=170, which rounded into different buckets,
+and five real pairs on one WeChat screen went missing that way. And the listing is read without its
+usual per-text dedupe, because the same text is on several lines — two chats both showed "14:31", so
+the second one lost its time.
+
+A row of a grid is not one thing on a line. The Home Screen draws four apps at one `y`, at an even
+pitch, and those slots are neighbours rather than parts of one item; grouping them reported twelve
+lines of OCR fragments. So a row whose parts are evenly spaced is left out, and a screen that is mostly
+grid (the Home Screen, the App Library) adds nothing at all. The tab bar at the bottom is the same
+shape, and the engine announces it ("`Tab bar:`" in its hints), so that row is dropped as chrome
+rather than reported as a line holding four sections.
 
 ### A gesture that cannot work says which one can
 
@@ -223,10 +278,23 @@ Three of them are retried rather than described, because the retry is the same a
   a tap by text matched and provably changed nothing, and the label's row looks like a row of controls
   (three or more short labels on one line, the same test the engine uses for its own icon rows), the
   plugin taps thirty points above the name once and reports whether that moved the screen. A word in a
-  menu or a paragraph shares its row with prose, so it is never moved.
-- **A launch whose paste did not land.** The plugin reads the screen and taps the app where it is
-  already drawn — a Spotlight suggestion, a Home Screen icon — and only reports the paste failure when
-  the app is nowhere to be seen.
+  menu or a paragraph shares its row with prose, so it is never moved. The retry also runs when the
+  no-op arrives as an engine *error* rather than an answer — `expect_change` turns "the screen read the
+  same" into a failure, which is exactly the call that needs the retry. Measured: a tap on a Home
+  Screen folder's name with `expect_change` failed, and the folder opened only when the point was
+  tapped by hand.
+- **A launch Spotlight could not complete.** The paste may not land, or Spotlight may answer with
+  something that is not the app ("Spotlight lists no app as its top result … the app may not be
+  installed", which is a guess, not a fact — an app inside a folder is invisible to Spotlight). The
+  plugin reads the screen the failure left behind and taps the app where it is already drawn, and
+  only reports the failure when the app is nowhere to be seen. When the iPhone's own paste-permission
+  prompt held the paste, answering it only lets the text through: the plugin then taps the result the
+  paste produced, because the app is still sitting unopened behind a search screen — a measured call
+  reported "the paste landed" and left WeChat one tap away. The row decides the point: a result
+  row in Spotlight is opened by its own text, a Home Screen icon by the control above its name, and
+  when the row settles neither the other point is tried after a miss — one wasted tap is cheaper than
+  sending the model to hunt for an icon that is already on the screen. A refusal from the engine's own
+  permissions config is not retried this way: that one is policy, not a miss.
 - **A `to_top` whose status-bar taps were ignored.** The engine still answers "At the top". The plugin
   reads the window size from the engine's own orientation report and scrolls up by hand, a screen at a
   time, until the content stops moving, then says how far it got.

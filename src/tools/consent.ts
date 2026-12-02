@@ -186,6 +186,17 @@ function squash(value: string): string {
 export const CONSENT_LANDED =
   'The iPhone asked for paste permission; this call tapped the allow button and the paste landed.';
 
+/**
+ * Note for a launch finished from the result an answered paste produced.
+ *
+ * Answering the prompt only lets the paste through: the text lands in Spotlight
+ * and the results appear, but nothing opens the app. The engine has already
+ * reported its version of the call by then, so the plugin taps the result — which
+ * is the launch the caller asked for.
+ */
+export const LAUNCH_FINISHED =
+  'The prompt only let the paste through and the app was still on the search screen, so this call tapped the result and the screen changed.';
+
 /** Note for a call whose prompt was answered but only part of the text arrived. */
 export const CONSENT_PARTIAL =
   'The iPhone asked for paste permission; this call tapped the allow button and the field now shows part of the text. Read the field before relying on it.';

@@ -58,6 +58,33 @@ export function tappedLabel(args: Record<string, unknown>): string | undefined {
   return looksLikeLabel(text) ? text.trim() : undefined;
 }
 
+/** The label a listing holds, and the short names that share its row. */
+interface LabelRow {
+  readonly own: { readonly text: string; readonly x: number; readonly y: number };
+  readonly row: readonly { readonly text: string; readonly x: number; readonly y: number }[];
+}
+
+/** Find a label in a listing and the row it sits on, if it is there at all. */
+function labelRow(listing: string, label: string): LabelRow | undefined {
+  const positioned = parseElements(listing).filter(
+    (element): element is { text: string; x: number; y: number } =>
+      element.x !== undefined && element.y !== undefined,
+  );
+  if (positioned.length === 0) return undefined;
+
+  // An exact name first: a prefix match would open "微信读书" for a launch of
+  // "微信" whenever the longer name happens to be the first on the screen.
+  const own =
+    positioned.find((element) => element.text === label) ??
+    positioned.find((element) => element.text.startsWith(label));
+  if (own === undefined) return undefined;
+
+  const row = positioned.filter(
+    (element) => Math.abs(element.y - own.y) <= ROW_TOLERANCE_PT && looksLikeLabel(element.text),
+  );
+  return { own, row };
+}
+
 /**
  * Where to tap for the control that `label` names, or undefined when the listing
  * does not look like a row of controls.
@@ -66,23 +93,29 @@ export function tappedLabel(args: Record<string, unknown>): string | undefined {
  * or a menu item shares its row with prose, not with a handful of short names.
  */
 export function controlPointFor(listing: string, label: string): ControlPoint | undefined {
-  const positioned = parseElements(listing).filter(
-    (element): element is { text: string; x: number; y: number } =>
-      element.x !== undefined && element.y !== undefined,
-  );
-  if (positioned.length === 0) return undefined;
+  const found = labelRow(listing, label);
+  if (found === undefined || found.row.length < ICON_ROW_MIN_LABELS) return undefined;
 
-  const own = positioned.find(
-    (element) => element.text === label || element.text.startsWith(label),
-  );
-  if (own === undefined) return undefined;
-
-  const row = positioned.filter(
-    (element) => Math.abs(element.y - own.y) <= ROW_TOLERANCE_PT && looksLikeLabel(element.text),
-  );
-  if (row.length < ICON_ROW_MIN_LABELS) return undefined;
-
-  const y = own.y - LABEL_TO_CONTROL_PT;
+  const y = found.own.y - LABEL_TO_CONTROL_PT;
   if (y < MIN_CONTROL_Y_PT) return undefined;
-  return { x: own.x, y };
+  return { x: found.own.x, y };
+}
+
+/**
+ * The points an app named `label` can be opened from, best first.
+ *
+ * An app on a Home Screen is drawn above its name, so the icon is the target and
+ * the name itself does nothing; a row of icons is what makes that reading safe.
+ * A result row in Spotlight, or an app in a list, is the opposite: the row is the
+ * control and the name is inside it, and a tap on the name opens it. A launch
+ * recovery does not know which of the two it is looking at, so it tries the point
+ * the row suggests first and the other one after a miss.
+ */
+export function tapPointsFor(listing: string, label: string): ControlPoint[] {
+  const found = labelRow(listing, label);
+  if (found === undefined) return [];
+  const above = { x: found.own.x, y: found.own.y - LABEL_TO_CONTROL_PT };
+  const own = { x: found.own.x, y: found.own.y };
+  const ordered = found.row.length >= ICON_ROW_MIN_LABELS ? [above, own] : [own, above];
+  return ordered.filter((point) => point.y >= MIN_CONTROL_Y_PT);
 }

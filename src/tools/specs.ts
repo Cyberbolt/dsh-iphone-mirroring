@@ -218,15 +218,15 @@ const CORE: readonly ToolSpec[] = [
     surface: 'none',
     timeoutMs: 90_000,
     describe: {
-      en: 'Read the phone screen as text elements with tap points, in reading order top to bottom. Look before acting; never estimate coordinates from a screenshot. `query` keeps matching text, `image` also returns the picture. `scroll: true` collects several screens in one call, ordered by position on screen — read it as a bag of lines, not a sequence.',
-      zh: '把手机屏幕读成带点击坐标的文本元素，自上而下即阅读顺序。动手前先看屏，别凭截图估坐标。`query` 只留匹配文字，`image` 连图一起回。`scroll: true` 一次收好几屏，行序按屏幕位置而非页面顺序——当一堆句子看，不是连续文章。',
+      en: 'Read the phone screen as text elements with tap points, top to bottom. Look before acting; never estimate coordinates from a screenshot. `query` keeps matching text, `image` also returns the picture. `scroll: true` walks the page for you: one screenful at a time, in reading order, without the overlap it already showed, so the reply is the article itself.',
+      zh: '把手机屏幕读成带点击坐标的文本元素，自上而下即阅读顺序。动手前先看屏，别凭截图估坐标。`query` 只留匹配文字，`image` 连图一起回。`scroll: true` 由插件替你走完这一页：一屏一屏、按阅读顺序、并且去掉重复的衔接部分，回包就是文章本身。',
     },
     params: {
       query: pText('Only elements whose text contains this (case and accent insensitive).'),
       image: pBoolean('Also return the screenshot. Off by default to save context.'),
-      scroll: pBoolean('Scroll through the whole page and collect every element.'),
-      max_scrolls: pInteger('With `scroll`: at most this many scrolls (default 10).'),
-      at: pNumberTuple('With `scroll`: scroll at this [x, y] point, for a list inside the screen.'),
+      scroll: pBoolean('Walk the page a screenful at a time and answer its text in order.'),
+      max_scrolls: pInteger('With `scroll`: how many screens to walk (default 3, at most 8).'),
+      at: pNumberTuple('With `scroll`: drag at this [x, y] point, for a list inside the screen.'),
       settle_ms: pInteger('Wait this long for a steady frame; 0 may read a stale one.'),
       text_only: pBoolean('Drop tap coordinates: use when you only need to read.'),
     },
@@ -238,9 +238,9 @@ const CORE: readonly ToolSpec[] = [
       const max = argInteger(args, 'max_scrolls');
       const scrolling = argBoolean(args, 'scroll') === true;
       if (scrolling) {
-        out['scroll'] = true;
-        if (max !== undefined) out['max_scrolls'] = max;
-        if (at !== undefined) out['at'] = at;
+        // The plugin walks the page itself and glues the screens in order, so it
+        // reads one screen here and drags between reads (see `readPage`). Asking
+        // the engine to walk it as well would pay for both walks.
       } else if (at !== undefined || max !== undefined) {
         // Upstream refuses both without `scroll`; say so before sending anything.
         throw new UsageError('`at` and `max_scrolls` only apply with `scroll: true`.');

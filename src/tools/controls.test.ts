@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { controlPointFor, tappedLabel } from './controls.js';
+import { controlPointFor, tappedLabel, tapPointsFor } from './controls.js';
 
 /** A Home Screen row: four icons whose names sit on one line. */
 const ROW = [
@@ -52,5 +52,41 @@ describe('controlPointFor', () => {
       '- "三" at (180, 50)',
     ].join('\n');
     expect(controlPointFor(top, '二')).toBeUndefined();
+  });
+});
+
+describe('tapPointsFor', () => {
+  it('taps the icon of a Home Screen name, and the name itself second', () => {
+    expect(tapPointsFor(ROW, '微信')).toEqual([
+      { x: 74, y: 159 },
+      { x: 74, y: 189 },
+    ]);
+  });
+
+  it('taps the name inside a result row, and the icon above it second', () => {
+    // Spotlight: the name is the row, and the row is what responds to a tap.
+    const result = [
+      'Screen elements (tap coordinates in points):',
+      '- "Safari" at (74, 200)',
+      '- "浏览器" at (74, 224)',
+    ].join('\n');
+    expect(tapPointsFor(result, 'Safari')).toEqual([
+      { x: 74, y: 200 },
+      { x: 74, y: 170 },
+    ]);
+  });
+
+  it('prefers the exact name to a longer one that starts with it', () => {
+    const list = [
+      'Screen elements (tap coordinates in points):',
+      '- "微信读书" at (74, 200)',
+      '- "微信" at (74, 260)',
+      '- "文件" at (74, 320)',
+    ].join('\n');
+    expect(tapPointsFor(list, '微信')[0]).toEqual({ x: 74, y: 260 });
+  });
+
+  it('gives no point when the name is not in the listing', () => {
+    expect(tapPointsFor(LIST, '支付宝')).toEqual([]);
   });
 });
