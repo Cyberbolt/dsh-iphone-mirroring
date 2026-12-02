@@ -1133,7 +1133,6 @@ async function settledNavigation(
   beforeNavigation: ScreenRead | null,
 ): Promise<ScreenRead | null> {
   let previous: ScreenRead | null = null;
-  let settled: ScreenRead | null = null;
   for (let attempt = 0; attempt < PAGE_NAVIGATION_ATTEMPTS; attempt += 1) {
     await delay(PAGE_NAVIGATION_DELAY_MS, state.exec);
     const detail = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
@@ -1143,20 +1142,30 @@ async function settledNavigation(
         ? undefined
         : diffScreen(beforeNavigation.elements, detail.read.elements, state.deps.deltaMax);
     if (diff !== undefined && !diff.changed) continue;
-    if (previous !== null && sameScreen(previous, detail.read)) {
-      if (diff === undefined || countChanged(diff) >= arrivalChangedAtLeast(detail.read.elements.length)) {
-        return detail.read;
-      }
-      settled ??= detail.read;
+    if (previous !== null && sameScreen(previous, detail.read) && arrived(diff, detail.read)) {
+      return detail.read;
     }
     previous = detail.read;
   }
-  // Nothing proved the arrival inside the loop: read once more rather than hand
-  // back the frame that was only the address bar. By now the navigation has had
-  // the whole budget to land, so the fresh read is the honest one — and a page
-  // that really had not arrived still reaches the caller as what is on screen.
+  // Nothing proved the arrival inside the loop. Read once more, and accept that
+  // read only if it is the next page: handing back a frame that moved a banner
+  // and nothing else is how a navigation that never happened reports success —
+  // measured, a same-host launch answered with the previous article while the
+  // address bar's host matched either way.
   const last = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
-  return last?.read ?? settled ?? previous;
+  if (last === null || last.read.status !== 'ok') return null;
+  const finalDiff =
+    beforeNavigation === null || beforeNavigation.status !== 'ok'
+      ? undefined
+      : diffScreen(beforeNavigation.elements, last.read.elements, state.deps.deltaMax);
+  return finalDiff === undefined || (finalDiff.changed && arrived(finalDiff, last.read))
+    ? last.read
+    : null;
+}
+
+/** Whether a diff is big enough to be the page the navigation left. */
+function arrived(diff: ScreenDiff | undefined, read: ScreenRead): boolean {
+  return diff === undefined || countChanged(diff) >= arrivalChangedAtLeast(read.elements.length);
 }
 
 /** How many elements a diff moved, the ones past the listed cap included. */

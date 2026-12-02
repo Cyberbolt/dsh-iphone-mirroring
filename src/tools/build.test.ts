@@ -1988,6 +1988,41 @@ describe('a URL the engine could not open', () => {
     expect(value.text).not.toContain('即时通讯软件');
   });
 
+  it('does not call a same-host navigation done when the page never changed', async () => {
+    // Measured: `iphone_launch({ url })` for a second article on the same host
+    // answered "opened Safari itself ... and the screen changed" while the phone
+    // stayed on the first article — the address bar carried the same host either
+    // way, so only the page itself can prove the navigation.
+    const line = (text: string, y: number): string => `- "${text}" at (170, ${y})`;
+    const ARTICLE = [
+      'Screen elements (tap coordinates in points):',
+      line('维基百科', 199),
+      line('自由百科', 227),
+      line('历史', 298),
+      line('协作', 321),
+      line('条目', 345),
+      line('编辑', 368),
+      line('方针', 390),
+      line('zh.wikipedia.org', 713),
+    ].join('\n');
+    const { engine } = screens([
+      ARTICLE,
+      ARTICLE,
+      ARTICLE,
+      ARTICLE,
+      ARTICLE,
+      ARTICLE,
+      ARTICLE,
+      ARTICLE,
+    ]);
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const error = await definition.execute({ url: URL }, { signal: SIGNAL }).then(
+      () => undefined,
+      (reason: unknown) => reason,
+    );
+    expect(error).toBeDefined();
+  });
+
   it('asks Spotlight for the browser when the screen does not show it', async () => {
     const { engine, calls } = screens([NO_SAFARI, RESULTS, SAFARI, SAFARI, SAFARI, PAGE, PAGE]);
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
