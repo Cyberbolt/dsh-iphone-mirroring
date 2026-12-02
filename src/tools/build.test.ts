@@ -864,32 +864,79 @@ describe('paste-permission prompt', () => {
     expect(calls[3]?.args).toEqual({ text: '允许粘贴' });
   });
 
-  it('finishes a launch that the answered prompt left on the search screen', async () => {
+  const RESULTS = [
+    'Screen elements (tap coordinates in points):',
+    '- "最佳搜索结果" at (57, 100)',
+    '- "微信" at (74, 200)',
+    '- "企业微信" at (74, 260)',
+  ].join('\n');
+  const APP = surfaceListing(['微信', '聊天']);
+
+  it('finishes the launch with Return, the move the engine declined to make', async () => {
     // Measured: the prompt was answered, the paste landed, Spotlight listed 微信,
     // and the call reported "the paste landed" with the app still unopened.
-    const RESULTS = [
-      'Screen elements (tap coordinates in points):',
-      '- "最佳搜索结果" at (57, 100)',
-      '- "微信" at (74, 200)',
-      '- "企业微信" at (74, 260)',
-    ].join('\n');
-    const APP = surfaceListing(['微信', '聊天']);
     let describes = 0;
     const { engine, calls } = stubEngine((name) => {
       if (name === 'launch_app') return TEXT('Launched 微信');
       if (name === 'tap') return TEXT('Tapped');
+      if (name === 'press_key') return TEXT('Pressed return');
       describes += 1;
       if (describes === 1) return TEXT(PROMPT);
-      return TEXT(describes < 4 ? RESULTS : APP);
+      return TEXT(describes < 3 ? RESULTS : APP);
     });
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
     const value = (await definition.execute({ app: '微信' }, { signal: SIGNAL })) as {
       text: string;
     };
-    const taps = calls.filter((call) => call.name === 'tap').map((call) => call.args);
-    expect(taps).toEqual([{ text: '允许粘贴' }, { x: 74, y: 200 }]);
+    expect(calls.filter((call) => call.name === 'press_key').map((call) => call.args)).toEqual([
+      { key: 'return' },
+    ]);
     expect(value.text).toContain('tapped the result');
     expect(value.text).toContain('聊天');
+  });
+
+  it('falls back to tapping the result when Return changed nothing', async () => {
+    // The measured result list drew the app's name as an icon's label, where
+    // Return did nothing; the tap on the label's own point opens it.
+    let describes = 0;
+    let taps = 0;
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'launch_app') return TEXT('Launched 微信');
+      if (name === 'tap') {
+        taps += 1;
+        return TEXT('Tapped');
+      }
+      if (name === 'press_key') return TEXT('Pressed return');
+      describes += 1;
+      if (describes === 1) return TEXT(PROMPT);
+      // Return leaves the results in place; the tap opens the app.
+      return TEXT(taps < 2 ? RESULTS : APP);
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ app: '微信' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    const tapped = calls.filter((call) => call.name === 'tap').map((call) => call.args);
+    // The allow button, then the name's own point.
+    expect(tapped).toEqual([{ text: '允许粘贴' }, { x: 74, y: 200 }]);
+    expect(value.text).toContain('聊天');
+  });
+
+  it('says so when the launch is still unopened after the prompt', async () => {
+    let describes = 0;
+    const { engine } = stubEngine((name) => {
+      if (name === 'launch_app') return TEXT('Launched 微信');
+      if (name === 'tap') return TEXT('Tapped');
+      if (name === 'press_key') return TEXT('Pressed return');
+      describes += 1;
+      return TEXT(describes === 1 ? PROMPT : RESULTS);
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_launch');
+    const value = (await definition.execute({ app: '微信' }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(value.text).toContain('did not open');
+    expect(value.text).toContain('tap the result');
   });
 
   it('retries typing once when the answered paste still did not land', async () => {

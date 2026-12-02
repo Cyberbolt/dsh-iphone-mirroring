@@ -288,9 +288,12 @@ Three of them are retried rather than described, because the retry is the same a
   installed", which is a guess, not a fact — an app inside a folder is invisible to Spotlight). The
   plugin reads the screen the failure left behind and taps the app where it is already drawn, and
   only reports the failure when the app is nowhere to be seen. When the iPhone's own paste-permission
-  prompt held the paste, answering it only lets the text through: the plugin then taps the result the
-  paste produced, because the app is still sitting unopened behind a search screen — a measured call
-  reported "the paste landed" and left WeChat one tap away. The row decides the point: a result
+  prompt held the paste, answering it only lets the text through, and the app is still sitting
+  unopened behind a search screen — a measured call reported "the paste landed" and left WeChat one tap
+  away. So the call finishes the launch itself: Return first (the move the engine declined to make,
+  because it could not confirm the top result), then a tap on the result the paste produced, and when
+  neither moved the screen it says the app did not open instead of leaving a half-done call looking
+  finished. The row decides the point: a result
   row in Spotlight is opened by its own text, a Home Screen icon by the control above its name, and
   when the row settles neither the other point is tried after a miss — one wasted tap is cheaper than
   sending the model to hunt for an icon that is already on the screen. A refusal from the engine's own

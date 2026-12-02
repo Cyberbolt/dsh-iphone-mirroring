@@ -310,6 +310,11 @@ async function runSpec(
         if (opened !== null) {
           note = joinSections(note, LAUNCH_FINISHED);
           after = opened;
+        } else if (state.upstream === 'launch_app') {
+          note = joinSections(
+            note,
+            'The app did not open: the phone is still on the search screen. Read it, and tap the result the paste produced.',
+          );
         }
       } else {
         after = detail?.read ?? null;
@@ -944,9 +949,46 @@ async function finishHeldLaunch(
   if (state.upstream !== 'launch_app') return null;
   const name = state.upstreamArgs['name'];
   if (typeof name !== 'string' || name.trim() === '') return null;
+  // Return is the move the engine declined to make ("pressing it would open a
+  // web suggestion"), and with the app's name on the result list it is the move
+  // that finishes the launch. Tapping the row is the second try: a measured
+  // result list drew the name as an icon's label, where a tap on the text does
+  // nothing and the icon above it does.
+  const submitted = await pressReturn(state, before);
+  if (submitted !== null) return submitted;
   const detail = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS, true);
   if (detail === null) return null;
   return tapAppOnScreen(state, name.trim(), detail.text, before);
+}
+
+/**
+ * Press Return once and report the screen it led to, when it changed.
+ *
+ * Nothing is pressed when the screen before it could not be read: a keystroke
+ * with no baseline cannot be shown to have opened anything.
+ */
+async function pressReturn(
+  state: CallState,
+  before: ScreenRead | null,
+): Promise<ScreenRead | null> {
+  if (before === null || before.status !== 'ok') return null;
+  try {
+    const result = await state.deps.engine.call(
+      'press_key',
+      { key: 'return' },
+      { signal: state.exec.signal, timeoutMs: TAP_TIMEOUT_MS },
+    );
+    if (result.isError === true) return null;
+  } catch {
+    return null;
+  }
+  const settled = await readScreenDetail(state.deps, state.exec, AFTER_SETTLE_MS);
+  if (settled === null) return null;
+  const confirmed = await confirmAfter(before, settled.read, state.deps, state.exec);
+  if (confirmed === null || confirmed.status !== 'ok') return null;
+  return diffScreen(before.elements, confirmed.elements, state.deps.deltaMax).changed
+    ? confirmed
+    : null;
 }
 
 /** The text a call is supposed to put on the phone, for paste verification. */
