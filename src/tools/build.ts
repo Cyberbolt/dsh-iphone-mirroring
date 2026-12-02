@@ -301,7 +301,9 @@ async function runSpec(
   // a scroll that the window-server records never delivered. The same gesture on
   // HID input moves the page, so send it once more that way rather than handing
   // the caller a no-op.
-  if (spec.name === 'iphone_swipe' && result.isError === true && reportsNoMovement(result)) {
+  // The engine reports a swipe that moved nothing either as a failure or as an
+  // answer whose text says so, so the text is the signal, not the flag.
+  if (spec.name === 'iphone_swipe' && reportsNoMovement(result)) {
     const hid = deps.hidInput;
     if (hid !== undefined && !hid.active) {
       try {

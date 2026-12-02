@@ -1692,9 +1692,10 @@ describe('walking a page', () => {
       if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
       if (name === 'describe_screen') return TEXT(surfaceListing(['标题', '第一段']));
       if (name === 'swipe') {
+        // The engine may report it as a failure or as an answer (measured both).
         return hid.state.active
           ? TEXT('Swiped from (174,429) to (174,84)')
-          : ERROR('Swiped from (174,429) to (174,84), but the screen did not move, also after a second swipe.');
+          : TEXT('Swiped from (174,429) to (174,84), but the screen did not move, also after a second swipe.');
       }
       return TEXT('ok');
     });
