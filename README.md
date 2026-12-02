@@ -129,9 +129,21 @@ The row inserts with default configuration. Override any key under the same `id`
 | `approvals`      | `sensitive` | `sensitive` / `all` / `none`                                                   |
 | `advancedTools`  | `false`     | add the nine advanced tools                                                    |
 | `pasteConsent`   | `auto`      | answer the iPhone's paste-permission prompt: `auto` / `off`                    |
+| `inputPath`      | `auto`      | how input reaches the phone: `auto` / `window` / `hid` (see below)             |
 | `timeoutMs`      | `120000`    | one engine call                                                                |
 | `startTimeoutMs` | `20000`     | handshake                                                                      |
 | `maxRestarts`    | `3`         | restarts per minute before the engine stops trying                             |
+
+`inputPath` is the one setting with a visible cost. The engine can post input to iPhone Mirroring's
+window by a private window-server record — the user's front app stays in front and their pointer never
+moves — or send it as HID, the path every macOS delivers, which brings iPhone Mirroring to the front for
+the call. Measured on macOS 26.6.1 with engine 0.53.0: the window path lands taps, typing, launching and
+Home-Screen paging, but a scroll into a Safari page or a list moves nothing at all, while the same
+gesture on HID scrolls it at once. So `auto` keeps the window path and switches the engine to HID for
+the calls that scroll (`iphone_swipe` that reports no movement, `iphone_scroll_to`, a `scroll: true`
+page read whose first drag moved nothing), then switches back. `hid` starts there and pays the focus
+cost on every call; `window` never leaves the window path and loses scrolling. A reply that had to
+switch says so.
 
 Unknown keys only warn; an invalid value fails activation with the supported list. Engine lookup order:
 `bin` → `MIRROIR_BIN` → `DSH_MIRROIR_BIN` → the bundled copy → `~/.local/bin/mirroir-mcp` → `PATH`.

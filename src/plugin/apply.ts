@@ -30,6 +30,7 @@ import {
   type BundledStatus,
 } from '../engine/bundled.js';
 import { Engine } from '../engine/engine.js';
+import { InputPathSwitch } from '../engine/input-path.js';
 import { hostSupport, unsupportedSentence, type HostSupport } from '../engine/platform.js';
 import { describeError } from '../engine/result.js';
 import { buildToolDefinitions } from '../tools/build.js';
@@ -118,7 +119,12 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
       : `bundled engine: mirroir ${bundled.version} at ${bundled.path}`,
   );
 
+  // The engine reads `windowInput` from its environment once per process, so the
+  // object is kept and changed (then the child restarted) when a scroll needs the
+  // HID path.
+  const engineEnv: NodeJS.ProcessEnv = {};
   const engine = new Engine({
+    env: engineEnv,
     binConfig: config.bin,
     clientVersion: version,
     requestTimeoutMs: config.timeoutMs,
@@ -157,6 +163,7 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
 
   if (supported) {
     const targets = new TargetGuard();
+    const inputPath = new InputPathSwitch(engine, config.inputPath, engineEnv, logger);
     const definitions = buildToolDefinitions({
       engine,
       targets,
@@ -166,6 +173,7 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
       deltaMax: config.deltaMax,
       advancedTools: config.advancedTools,
       pasteConsent: config.pasteConsent,
+      ...(inputPath.maySwitch ? { hidInput: inputPath } : {}),
       logger,
       saveImage,
       ...(bundled === undefined

@@ -16,6 +16,18 @@ export type ConfigApprovals = 'sensitive' | 'all' | 'none';
  */
 export type ConfigPasteConsent = 'auto' | 'off';
 
+/**
+ * Which input path the engine drives the phone with.
+ *
+ * The engine posts taps, keys and gestures to iPhone Mirroring's window by a
+ * private window-server record, so the user's front app stays in front; on some
+ * surfaces, and for every scroll into a web view or a list, those records move
+ * nothing. HID input is the path every macOS delivers, at the cost of iPhone
+ * Mirroring coming to the front (and the pointer moving) while it runs. `auto`
+ * keeps the window path and switches to HID only for the calls that scroll.
+ */
+export type ConfigInputPath = 'auto' | 'window' | 'hid';
+
 export interface PluginConfig {
   /** Absolute path or command name of mirroir-mcp. */
   readonly bin: string | undefined;
@@ -26,6 +38,7 @@ export interface PluginConfig {
   readonly approvals: ConfigApprovals;
   readonly advancedTools: boolean;
   readonly pasteConsent: ConfigPasteConsent;
+  readonly inputPath: ConfigInputPath;
   readonly timeoutMs: number;
   readonly startTimeoutMs: number;
   readonly maxRestarts: number;
@@ -40,6 +53,7 @@ export const DEFAULT_CONFIG: PluginConfig = {
   approvals: 'sensitive',
   advancedTools: false,
   pasteConsent: 'auto',
+  inputPath: 'auto',
   timeoutMs: 120_000,
   startTimeoutMs: 20_000,
   maxRestarts: 3,
@@ -54,6 +68,7 @@ const KEYS = [
   'approvals',
   'advancedTools',
   'pasteConsent',
+  'inputPath',
   'timeoutMs',
   'startTimeoutMs',
   'maxRestarts',
@@ -137,6 +152,9 @@ export function resolveConfig(raw: unknown, warn: (message: string) => void): Pl
     pasteConsent:
       enumValue(input['pasteConsent'], ['auto', 'off'] as const, 'pasteConsent') ??
       DEFAULT_CONFIG.pasteConsent,
+    inputPath:
+      enumValue(input['inputPath'], ['auto', 'window', 'hid'] as const, 'inputPath') ??
+      DEFAULT_CONFIG.inputPath,
     timeoutMs:
       numberValue(input['timeoutMs'], 'timeoutMs', 1000, 600_000, true) ?? DEFAULT_CONFIG.timeoutMs,
     startTimeoutMs:
@@ -158,6 +176,7 @@ export function describeConfig(config: PluginConfig): Record<string, string | nu
     approvals: config.approvals,
     advancedTools: config.advancedTools,
     pasteConsent: config.pasteConsent,
+    inputPath: config.inputPath,
     timeoutMs: config.timeoutMs,
     startTimeoutMs: config.startTimeoutMs,
     maxRestarts: config.maxRestarts,

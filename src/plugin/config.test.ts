@@ -32,6 +32,14 @@ describe('resolveConfig', () => {
     expect(warnings[0]).toContain('language');
   });
 
+  it('takes the input path it was given, and refuses anything else', () => {
+    expect(resolved({ inputPath: 'hid' }).inputPath).toBe('hid');
+    expect(resolved({ inputPath: 'window' }).inputPath).toBe('window');
+    expect(resolved({}).inputPath).toBe('auto');
+    expect(describeConfig(resolved({ inputPath: 'hid' }))['inputPath']).toBe('hid');
+    expect(() => resolved({ inputPath: 'maybe' })).toThrow(/inputPath.*auto \| window \| hid/);
+  });
+
   it('rejects a value outside its enum with the supported list', () => {
     expect(() => resolved({ surface: 'sometimes' })).toThrow(/surface.*delta \| after \| none/);
     expect(() => resolved({ approvals: 'maybe' })).toThrow(/approvals/);

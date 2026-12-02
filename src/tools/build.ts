@@ -62,6 +62,7 @@ import {
   type ScreenDiff,
   type ScreenRead,
 } from './surface.js';
+import type { HidInput } from '../engine/input-path.js';
 import type { TargetGuard } from './target.js';
 
 /** Upstream call used to read the screen around an action. */
@@ -136,6 +137,11 @@ export interface ToolDeps {
    * `off` leaves the prompt alone and reports it instead.
    */
   readonly pasteConsent: 'auto' | 'off';
+  /**
+   * The input path switch, when the configuration allows a scrolling call to
+   * run on HID. Absent (or inert) when the plugin stays on window records.
+   */
+  readonly hidInput?: HidInput;
   readonly logger: Logger;
   /** Provenance of the bundled engine, when this plugin is running it. */
   readonly bundledEngine?: { readonly version: string; readonly sha256?: string };
@@ -186,12 +192,34 @@ function makeDefinition(spec: ToolSpec, deps: ToolDeps): ToolDefinition {
     execute: async (rawArgs: unknown, exec: ToolRunContext): Promise<JsonValue> => {
       const args =
         typeof rawArgs === 'object' && rawArgs !== null ? (rawArgs as Record<string, unknown>) : {};
-      const outcome = await runSpec(spec, args, deps, exec);
+      const run = (): Promise<ToolOutcome> => runSpec(spec, args, deps, exec);
+      // Scrolling by name is scrolling by intent: run it where a scroll lands,
+      // rather than spending the call's scroll budget on gestures that never
+      // reach the surface.
+      const hid = deps.hidInput;
+      const onHid = spec.name === 'iphone_scroll_to' && hid !== undefined && !hid.active;
+      const outcome = onHid && hid !== undefined ? await hid.onHid(run) : await run();
+      const text = onHid ? joinSections(outcome.text, HID_SCROLL_NOTE) : outcome.text;
       return outcome.image === undefined
-        ? { text: outcome.text }
-        : { text: outcome.text, image: outcome.image as unknown as JsonValue };
+        ? { text }
+        : { text, image: outcome.image as unknown as JsonValue };
     },
   };
+}
+
+/**
+ * What a reply says when a scroll had to move the engine to HID input.
+ *
+ * The switch is worth reporting: it restarts the engine and it brings iPhone
+ * Mirroring to the front for the call, which is exactly the cost the default
+ * window path exists to avoid.
+ */
+const HID_SCROLL_NOTE =
+  'Scrolling needs HID input on this Mac: the engine was switched to it for this call, so iPhone Mirroring came to the front, and it is back on window records now. Set `inputPath: "hid"` to start there, or `"window"` to keep the front app untouched and lose scrolling.';
+
+/** Whether a gesture's reply says the screen never moved. */
+function reportsNoMovement(result: McpCallResult): boolean {
+  return /did not move|does not scroll that way/i.test(readResult(result).text);
 }
 
 /** One call, as the paste-consent recovery path needs to see it. */
@@ -267,6 +295,22 @@ async function runSpec(
     result = await callUpstream(state);
   } catch (error) {
     throw modelError(spec, error, args);
+  }
+
+  // A swipe whose reply is "the screen did not move" is the measured signature of
+  // a scroll that the window-server records never delivered. The same gesture on
+  // HID input moves the page, so send it once more that way rather than handing
+  // the caller a no-op.
+  if (spec.name === 'iphone_swipe' && result.isError === true && reportsNoMovement(result)) {
+    const hid = deps.hidInput;
+    if (hid !== undefined && !hid.active) {
+      try {
+        result = await hid.onHid(() => callUpstream(state));
+        note = joinSections(note, HID_SCROLL_NOTE);
+      } catch (error) {
+        throw modelError(spec, error, args);
+      }
+    }
   }
 
   let retried = false;
@@ -472,6 +516,15 @@ async function readBody(
   }
   const walked = await readPage(state, args, engineText);
   if (walked !== undefined) return boundRead(walked);
+  // A drag that moves nothing is what a scroll looks like when the window-server
+  // records never reach the surface — measured on a Safari page and on a list,
+  // where the same gesture on HID input scrolled at once. Retry the walk there
+  // before settling for the engine's own answer.
+  const hid = state.deps.hidInput;
+  if (hid !== undefined && !hid.active) {
+    const retried = await hid.onHid(() => readPage(state, args, engineText));
+    if (retried !== undefined) return boundRead(joinSections(retried, HID_SCROLL_NOTE));
+  }
   // The walk declined: either a drag does not scroll this surface, or the page
   // is already at its end. The engine's own walk is the one other thing that can
   // move a page; when even it fails, the single screen this call already paid

@@ -125,9 +125,18 @@ iphone_screenshot()
 | `approvals`      | `sensitive` | `sensitive` / `all` / `none`                       |
 | `advancedTools`  | `false`     | 加上那九个高级工具                                 |
 | `pasteConsent`   | `auto`      | 是否自动应答 iOS 的「允许粘贴」：`auto` / `off`    |
+| `inputPath`      | `auto`      | 输入怎么送到手机：`auto` / `window` / `hid`（见下） |
 | `timeoutMs`      | `120000`    | 单次引擎调用                                       |
 | `startTimeoutMs` | `20000`     | 握手                                               |
 | `maxRestarts`    | `3`         | 每分钟重启次数上限，超过就放弃                     |
+
+`inputPath` 是唯一有可见代价的配置。引擎有两条送输入的路：一条是按私有窗口服务器记录，把事件投给
+iPhone 镜像的窗口——你的前台应用不动、鼠标也不动；另一条走 HID，每个 macOS 都保证能送到，代价是这次调用
+期间 iPhone 镜像会被切到前台。在 macOS 26.6.1 + 引擎 0.53.0 上实测：窗口记录这条路点击、打字、启动应用和
+主屏翻页都有效，但往 Safari 页面或列表里滚动**完全不动**；同一下手势改走 HID，立刻就能滚。所以 `auto` 默认
+留在窗口记录上，只在真正要滚的调用里把引擎切到 HID（报告「没动」的 `iphone_swipe`、`iphone_scroll_to`、以及
+第一次拖动没动过的 `scroll: true` 页读），用完再切回来。`hid` 从一开始就走 HID，每次调用都付前台代价；
+`window` 永不离开窗口记录，也就放弃滚动。发生过切换的回包会写明。
 
 未知键只会警告；非法值会以支持的列表失败激活。引擎查找顺序：`bin` → `MIRROIR_BIN` →
 `DSH_MIRROIR_BIN` → 随包内置的副本 → `~/.local/bin/mirroir-mcp` → `PATH`。

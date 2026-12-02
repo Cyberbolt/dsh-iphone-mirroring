@@ -69,6 +69,14 @@ export interface EngineOptions {
    * only. Detected on first use when omitted.
    */
   readonly bundled?: BundledEngine | null;
+  /**
+   * Environment for the engine child, read at every spawn.
+   *
+   * The caller keeps the object and may change it between restarts: the engine
+   * reads its settings once per process, so a setting that has to change (the
+   * input path, for one) costs a restart rather than a call.
+   */
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 export class Engine {
@@ -246,6 +254,7 @@ export class Engine {
       }
       const client = await McpStdioClient.start({
         bin: resolved.path,
+        ...(this.options.env === undefined ? {} : { env: this.options.env }),
         clientName: 'dsh-iphone-mirroring',
         clientVersion: this.options.clientVersion,
         startTimeoutMs: this.options.startTimeoutMs,

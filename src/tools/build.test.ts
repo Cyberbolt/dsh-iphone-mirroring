@@ -11,6 +11,7 @@ import type { Engine } from '../engine/engine.js';
 import type { McpCallResult, McpTool } from '../engine/client.js';
 import { EngineError } from '../engine/errors.js';
 import { createLogger } from '../util/log.js';
+import type { HidInput } from '../engine/input-path.js';
 import { buildToolDefinitions, type ToolDeps } from './build.js';
 import { TargetGuard } from './target.js';
 
@@ -1379,6 +1380,29 @@ describe('a to_top whose status-bar taps were ignored', () => {
   });
 });
 
+/**
+ * A stand-in for the input-path switch: the engine stub reads `active` to answer
+ * as the window path or the HID path would.
+ */
+function hidSwitch(): HidInput & { readonly state: { active: boolean; switches: number } } {
+  const state = { active: false, switches: 0 };
+  return {
+    state,
+    get active() {
+      return state.active;
+    },
+    async onHid<T>(task: () => Promise<T>): Promise<T> {
+      state.switches += 1;
+      state.active = true;
+      try {
+        return await task();
+      } finally {
+        state.active = false;
+      }
+    },
+  };
+}
+
 describe('walking a page', () => {
   const screen = (...lines: string[]): string =>
     ['Screen elements (tap coordinates in points):', ...lines].join('\n');
@@ -1635,6 +1659,72 @@ describe('walking a page', () => {
     };
     expect(value.text).toContain('- "引擎自己翻"');
     expect(value.text).not.toContain('at (');
+  });
+
+  it('walks again on HID input when the drag moved nothing', async () => {
+    const hid = hidSwitch();
+    // One article, two screens; only the HID path delivers the drag.
+    const ARTICLE = [
+      screen(CLOCK, row('标题', 130), row('第一段', 200), row('第二段', 260)),
+      screen(CLOCK, row('第二段', 130), row('第三段', 200)),
+    ];
+    const { engine } = stubEngine((name, args) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'swipe') return TEXT('Swiped');
+      if (args['scroll'] === true) {
+        return TEXT([screen(CLOCK, row('引擎自己翻', 200))].join(''));
+      }
+      // The window path never moves the page; the HID path does.
+      return TEXT(hid.state.active ? (ARTICLE[1] ?? '') : (ARTICLE[0] ?? ''));
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine, { hidInput: hid })), 'iphone_screen');
+    const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
+      text: string;
+    };
+    expect(hid.state.switches).toBe(1);
+    expect(value.text).toContain('- "第三段"');
+    expect(value.text).toContain('Scrolling needs HID input');
+  });
+
+  it('sends a swipe that moved nothing once more on HID input', async () => {
+    const hid = hidSwitch();
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'describe_screen') return TEXT(surfaceListing(['标题', '第一段']));
+      if (name === 'swipe') {
+        return hid.state.active
+          ? TEXT('Swiped from (174,429) to (174,84)')
+          : ERROR('Swiped from (174,429) to (174,84), but the screen did not move, also after a second swipe.');
+      }
+      return TEXT('ok');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine, { hidInput: hid })), 'iphone_swipe');
+    const value = (await definition.execute(
+      { from_x: 174, from_y: 429, to_x: 174, to_y: 84 },
+      { signal: SIGNAL },
+    )) as { text: string };
+    // One failed swipe on the window path, one that lands on HID.
+    expect(calls.filter((call) => call.name === 'swipe')).toHaveLength(2);
+    expect(hid.state.switches).toBe(1);
+    expect(value.text).toContain('Scrolling needs HID input');
+  });
+
+  it('leaves a swipe alone when the configuration forbids HID', async () => {
+    const { engine, calls } = stubEngine((name) => {
+      if (name === 'get_orientation') return TEXT('Orientation: portrait (window: 348x766)');
+      if (name === 'describe_screen') return TEXT(surfaceListing(['标题']));
+      if (name === 'swipe') return ERROR('Swiped, but the screen did not move.');
+      return TEXT('ok');
+    });
+    const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_swipe');
+    const error = await definition
+      .execute({ from_x: 174, from_y: 429, to_x: 174, to_y: 84 }, { signal: SIGNAL })
+      .then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+    expect(calls.filter((call) => call.name === 'swipe')).toHaveLength(1);
+    expect((error as EngineError).message).toContain('did not move');
   });
 
   it('stops at a join with no shared text and says lines may be missing', async () => {

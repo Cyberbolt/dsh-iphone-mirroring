@@ -228,15 +228,24 @@ surfaces where a drag does not scroll:
    90 seconds, and a measured `max_scrolls: 8` walk ran into it and returned nothing at all — every
    screen it had paid for was lost with the error.
 
-When the first drag moves nothing there is no join to make, and the engine's own walk answers instead —
-bounded at 40 seconds, because it can be just as slow. That answer is only taken when the engine says it
-*measured* the page move: its `_meta` carries `total_offset`, and `total_offset=0` is how it reports a walk
+When the first drag moves nothing there is no join to make, and the walk asks whether the surface or the
+*input path* is what refused. Measured on macOS 26.6.1 with engine 0.53.0: the engine's default
+window-records path lands taps, typing, launching and Home-Screen paging, but a scroll into a Safari page
+or into the App Library moved nothing at all — under a drag, a flick, a slow `drag`, the space key, the
+engine's own `scroll_to` (nine scrolls) and its own walk alike — while the very same gesture with the
+engine on HID input scrolled at once. So the walk retries itself once on HID input before giving up: the
+switch costs an engine restart and brings iPhone Mirroring to the front for the call, and the reply says
+both. Only when HID moves nothing either does the engine's own walk answer instead — bounded at 40
+seconds, because it can be just as slow. That answer is only taken when the engine says it *measured* the
+page move: its `_meta` carries `total_offset`, and `total_offset=0` is how it reports a walk
 that revealed nothing — filed under `stop_reason=end_of_content`, the same word it uses for a page that is
 really over. Measured on Safari: the engine walked, moved nothing, and reported `scroll_count=1
 stop_reason=end_of_content total_offset=0` with every line still at the point it already had; handing that
 back reads as a page that ended when the page never left its top. So a zero offset is treated as no walk at
 all, and the screen the call already paid for is what comes back, in the plugin's own shape with
-`stopped=no-move` so a short page is not mistaken for a walk that was cut. The engine's walk also de-duplicates by text, and a list repeats text
+`stopped=no-move` so a short page is not mistaken for a walk that was cut. That reply now means what it
+says: on this Mac it is what a page really at its end answers, since a page that could be scrolled was
+walked on HID input a moment earlier. The engine's walk also de-duplicates by text, and a list repeats text
 across its lines (three chats showing `16:37`), so when its answer holds nothing the screen did not
 already have, the screen itself is what the reply carries. The reply carries the page as text plus a `_meta:` line saying how many
 screens it took, and whether the caller's bound or the budget is what ended the walk (`stopped=`) — so
@@ -273,6 +282,32 @@ grid (the Home Screen, the App Library) adds nothing at all. The tab bar at the 
 shape, and the engine announces it ("`Tab bar:`" in its hints), so that row is dropped as chrome
 rather than reported as a line holding four sections.
 
+### The input path, and the scroll that never arrived
+
+The engine can put input into iPhone Mirroring two ways, and the difference decided a whole day of debugging.
+
+- **Window records** (the engine's default on macOS 26): events are posted to the mirroring process stamped
+  with its window, so the user's front app stays in front and their pointer never moves.
+- **HID input**: the real pointer is warped into the window and the events go in at the system HID tap —
+  the path every macOS delivers, at the cost of iPhone Mirroring coming to the front for the call. The
+  engine restores the pointer afterwards; it does not hand the front app back.
+
+Measured on macOS 26.6.1 with engine 0.53.0, window records land taps, typing, launching and Home-Screen
+paging, and a scroll into a **Safari page or the App Library** moves nothing at all. The same gesture on
+HID scrolls at once. Every "the page did not move" measurement in this document — a drag at three speeds,
+a flick, a slow `drag`, the space key, nine `scroll_to` scrolls, the engine's own walk reporting
+`total_offset=0` — was taken on window records, and read at the time as "this iPhone cannot scroll a web
+page". It can. The path never delivered the scroll.
+
+So the plugin's `inputPath` setting decides (`auto` by default):
+
+- **`auto`** keeps window records, and moves the engine to HID for the calls that must scroll — a swipe
+  whose reply says the screen did not move, `iphone_scroll_to`, and a `scroll: true` read whose first
+  drag moved nothing — then moves it back. Each switch restarts the engine (the setting is read once per
+  process) and is reported in the reply, so the caller can see why iPhone Mirroring came to the front.
+- **`hid`** starts on HID: scrolling always works, and every call pays the focus cost.
+- **`window`** never leaves window records: the front app is untouched and scrolling silently cannot work.
+
 ### A gesture that cannot work says which one can
 
 Some failures have a known cause and a known next move. A swipe is a drag, and content follows a drag at
@@ -282,14 +317,13 @@ entirely; `to_top` jumps by tapping the status bar, which an app has to opt into
 screen. Each of those replies ends with the primitive that does work, so one failed call does not become
 a plan built on a gesture that never lands.
 
-Except when no primitive works. Measured on this device, a web page in Safari did not move under a drag
-(85%→12% at 400 ms, 0.56→0.11 at 300 ms, and a 100 ms flick), under a slow `drag`, under a space key,
-under the engine's own `scroll_to` (nine scrolls, still at its top), or under the engine's page walk —
-while the same session paged the Home Screen and scrolled the App Library. So a page read that finds
-nothing moved says exactly that (`stopped=no-move`, with the measurement named) and stops the caller
-from sending the swipe again, instead of naming a gesture that would fail the same way. An answer that
-admits it cannot reach the rest of the page is worth more than a smooth-looking page that is one screen
-long.
+And when no primitive works, the reply says so instead of naming another. That is what a page read that
+moved nothing answers: `stopped=no-move`, with the measurement named, and a sentence telling the caller
+not to send the swipe again. An answer that admits it cannot reach the rest of the page is worth more
+than a smooth-looking page that is one screen long. What it must not do is blame the phone when the
+blame belongs to the input path — see *How a page read is walked*, where the same measurement first
+read as "this device cannot scroll a web page" and was really the window-records path refusing the
+scroll.
 
 Three of them are retried rather than described, because the retry is the same act the user asked for:
 
