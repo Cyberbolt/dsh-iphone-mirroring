@@ -196,8 +196,10 @@ jobs:
           fi
           # Reuse a tag that already points at the target, and refuse one that
           # does not instead of releasing a different commit under this version.
-          object="$(gh api "repos/${REPOSITORY}/git/ref/tags/${tag}" --jq '"\(.object.type) \(.object.sha)"' 2>/dev/null || true)"
-          if [ -n "${object}" ]; then
+          # The probe and the read are separate calls: on a 404 `gh api --jq`
+          # prints the error body to stdout, which must not be mistaken for a tag.
+          if gh api "repos/${REPOSITORY}/git/ref/tags/${tag}" >/dev/null 2>&1; then
+            object="$(gh api "repos/${REPOSITORY}/git/ref/tags/${tag}" --jq '"\(.object.type) \(.object.sha)"')"
             type="${object%% *}"
             sha="${object#* }"
             if [ "${type}" = "tag" ]; then
