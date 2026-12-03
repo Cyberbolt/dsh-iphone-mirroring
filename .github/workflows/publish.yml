@@ -3,12 +3,21 @@ name: publish
 # The npm package `dsh-iphone-mirroring` trusts exactly one identity:
 #   repository   Cyberbolt/dsh-iphone-mirroring
 #   workflow     publish.yml
-# so every publish must run from this file on the default branch.
+# so every publish must run from this file on the default branch, which the
+# first step enforces: `workflow_dispatch` can be started from any ref, and the
+# token this job holds can write tags and releases.
 #
 # The job builds and verifies the package, then publishes only when the version
 # in package.json is not on the registry yet. A merge that does not bump the
 # version therefore finishes green without touching npm, and re-running a
 # workflow run is harmless.
+#
+# After the registry step the job tags that version and publishes the GitHub
+# release for it: tag `v<version>`, notes generated from the pull requests
+# merged since the previous release. The step is idempotent and also runs when
+# npm already had the version, so a run cannot leave a published version without
+# its release — and a version that predates this workflow gets its release the
+# next time anything lands on main.
 #
 # The native engine ships inside the package (vendor/, pinned by engine.pin.json),
 # so the job vendors and verifies it before packing and asserts it is in the
@@ -22,10 +31,11 @@ on:
   workflow_dispatch:
 
 # OIDC trusted publishing: id-token is what npm exchanges for a short-lived
-# credential bound to this repository and this workflow filename.
+# credential bound to this repository and this workflow filename. contents is
+# needed to create the version tag and the GitHub release.
 permissions:
   id-token: write
-  contents: read
+  contents: write
 
 # One publish at a time, so a queued run sees the previous run's version.
 concurrency:
@@ -39,7 +49,19 @@ jobs:
     env:
       NPM_CONFIG_REGISTRY: https://registry.npmjs.org
     steps:
+      - name: Require the default branch
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::publish runs from refs/heads/main only (got ${GITHUB_REF})"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
+        with:
+          # Full history and tags: the release notes are generated from the
+          # previous release, and the repair path may tag a commit that is not
+          # the checked-out one.
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -122,17 +144,55 @@ jobs:
           if npm view "dsh-iphone-mirroring@$VERSION" version >/dev/null 2>&1; then
             echo "$VERSION is already on the registry; nothing to publish"
             echo "publish=false" >> "$GITHUB_OUTPUT"
+            # Still worth a run: this is the path that repairs a missing tag or
+            # release for a version that is already on the registry.
+            echo "reason=already-published" >> "$GITHUB_OUTPUT"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "reason=new" >> "$GITHUB_OUTPUT"
           fi
 
       # Prepublish runs `prepack` (pnpm build) again, so the tarball always
       # matches the tagged source even if the earlier build step is skipped.
       - name: Publish with OIDC
+        id: publish
         if: steps.version.outputs.publish == 'true'
         run: npm publish --tag latest --access public --provenance
 
+      # Also runs when npm already had the version, so a failed tag or release
+      # step can be repaired by re-running the job, and a version published
+      # before this step existed still gets its release.
+      - name: Tag and publish the GitHub release
+        if: >-
+          (steps.version.outputs.publish == 'true' && steps.publish.outcome == 'success') ||
+          steps.version.outputs.reason == 'already-published'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.version }}"
+          tag="v${version}"
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "${tag} already has a release"
+            exit 0
+          fi
+          # npm records the commit that was published, which is the accurate
+          # target even when the release is repaired from a later commit. Right
+          # after a fresh publish the registry has not served that field yet, so
+          # the fallback is this commit, which is the same target.
+          target="$(npm view "dsh-iphone-mirroring@${version}" gitHead 2>/dev/null || true)"
+          if [ -z "${target}" ]; then
+            target="${GITHUB_SHA}"
+          fi
+          arguments=(--target "${target}" --title "${tag}" --generate-notes)
+          case "${version}" in
+            *-*) arguments+=(--prerelease) ;;
+          esac
+          gh release create "${tag}" "${arguments[@]}"
+
       - name: Summary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           {
             echo "### dsh-iphone-mirroring ${{ steps.version.outputs.version }}"
@@ -140,5 +200,10 @@ jobs:
               echo "Published to npm with provenance."
             else
               echo "Already on the registry; no publish needed."
+            fi
+            if gh release view "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+              echo "The GitHub release v${{ steps.version.outputs.version }} exists."
+            else
+              echo "The GitHub release was not published by this run; check the step log."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
