@@ -13,11 +13,11 @@ name: publish
 # workflow run is harmless.
 #
 # After the registry step the job tags that version and publishes the GitHub
-# release for it: tag `v<version>`, notes generated from the pull requests
-# merged since the previous release. The step is idempotent and also runs when
-# npm already had the version, so a run cannot leave a published version without
-# its release — and a version that predates this workflow gets its release the
-# next time anything lands on main.
+# release for it: tag `v<version>` created through the Git References API, and
+# notes generated from the pull requests merged since the previous release. The
+# step is idempotent and also runs when npm already had the version, so a run
+# cannot leave a published version without its release — and a version that
+# predates this workflow gets its release the next time anything lands on main.
 #
 # The native engine ships inside the package (vendor/, pinned by engine.pin.json),
 # so the job vendors and verifies it before packing and asserts it is in the
@@ -162,12 +162,22 @@ jobs:
       # Also runs when npm already had the version, so a failed tag or release
       # step can be repaired by re-running the job, and a version published
       # before this step existed still gets its release.
+      #
+      # The tag is created through the Git References API, never by `gh release
+      # create --target`. When the tagged commit's `.github/workflows/` tree
+      # differs from the default branch tip, the Releases API asks for the
+      # `workflows` scope, which a GITHUB_TOKEN cannot hold (it exists only on
+      # PATs and App tokens), and refuses with the opaque
+      # `HTTP 403: Resource not accessible by integration`. A ref created
+      # through the API is not a receive-pack push, so `contents: write` is
+      # enough, and the release then reuses the tag that already exists.
       - name: Tag and publish the GitHub release
         if: >-
           (steps.version.outputs.publish == 'true' && steps.publish.outcome == 'success') ||
           steps.version.outputs.reason == 'already-published'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
           version="${{ steps.version.outputs.version }}"
@@ -184,7 +194,27 @@ jobs:
           if [ -z "${target}" ]; then
             target="${GITHUB_SHA}"
           fi
-          arguments=(--target "${target}" --title "${tag}" --generate-notes)
+          # Reuse a tag that already points at the target, and refuse one that
+          # does not instead of releasing a different commit under this version.
+          object="$(gh api "repos/${REPOSITORY}/git/ref/tags/${tag}" --jq '"\(.object.type) \(.object.sha)"' 2>/dev/null || true)"
+          if [ -n "${object}" ]; then
+            type="${object%% *}"
+            sha="${object#* }"
+            if [ "${type}" = "tag" ]; then
+              sha="$(gh api "repos/${REPOSITORY}/git/tags/${sha}" --jq '.object.sha')"
+            fi
+            if [ "${sha}" != "${target}" ]; then
+              echo "::error::${tag} points at ${sha}, not at ${target}; refusing to release the wrong commit"
+              exit 1
+            fi
+            echo "${tag} already points at ${target}"
+          else
+            gh api --method POST "repos/${REPOSITORY}/git/refs" \
+              --field "ref=refs/tags/${tag}" \
+              --field "sha=${target}" >/dev/null
+            echo "${tag} created at ${target}"
+          fi
+          arguments=(--title "${tag}" --generate-notes --verify-tag)
           case "${version}" in
             *-*) arguments+=(--prerelease) ;;
           esac
