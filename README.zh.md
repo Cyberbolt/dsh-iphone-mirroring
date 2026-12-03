@@ -46,7 +46,7 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 </details>
 
-卸载：在插件页移除即可，工具、技能和面板路由一起消失，引擎子进程随之退出。
+卸载：在插件页移除即可。
 
 ## 可以这样用它
 
@@ -54,55 +54,42 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 ## 工具
 
-| 工具                          | 做什么                                                                           |
-| ----------------------------- | -------------------------------------------------------------------------------- |
-| `iphone_status`               | 连接状态；`deep: true` 跑完整健康检查，`orientation: true` 报窗口方向            |
-| `iphone_screen`               | 屏幕文字与点击坐标（`query`、`scroll`、`at`、`settle_ms`、`text_only`、`image`） |
-| `iphone_screenshot`           | 屏幕 PNG 图（`region`、`scale`）                                                 |
-| `iphone_tap`                  | 点 OCR 匹配到的文字，或点坐标；`index` 处理重名，`expect_change`，报变化         |
-| `iphone_type`                 | 往焦点输入框里输入（`clear`、`keyboard_layout`）                                 |
-| `iphone_key`                  | 回车/退格/Tab/方向键或单个字符，可带修饰键                                       |
-| `iphone_swipe`                | 两个窗口坐标之间滑动（`expect`、`expect_change`、`cursor_mode`）                 |
-| `iphone_scroll_to`            | 滚到某个标签出现，`to_top: true` 回到顶部                                        |
-| `iphone_home` / `iphone_back` | 主屏幕 / 返回箭头                                                                |
-| `iphone_launch`               | 按名字启动 App，或在 Safari 打开网址                                             |
-| `iphone_app`                  | App 切换器、Spotlight、强杀 App（`reset`）、重启镜像                             |
-| `iphone_clipboard`            | 通过通用剪贴板取手机上的精确文本（需接力）                                       |
-| `iphone_run`                  | 一次调用重放多步流程                                                             |
-| `iphone_raw`                  | 逃生舱：按名字调任意引擎工具，参数按已装引擎校验                                 |
+24 个工具全部在激活时注册；引擎以后新增的能力仍然走 `iphone_raw`。
 
-手势与专项工具，和上面一样常驻注册：
+| 工具                | 做什么                                                                           |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `iphone_status`     | 连接状态；`deep: true` 跑完整健康检查，`orientation: true` 报窗口方向            |
+| `iphone_screen`     | 屏幕文字与点击坐标（`query`、`scroll`、`at`、`settle_ms`、`text_only`、`image`） |
+| `iphone_screenshot` | 屏幕 PNG 图（`region`、`scale`）                                                 |
+| `iphone_tap`        | 点 OCR 匹配到的文字，或点坐标；`index` 处理重名，`expect_change`，报变化         |
+| `iphone_type`       | 往焦点输入框里输入（`clear`、`keyboard_layout`）                                 |
+| `iphone_key`        | 回车/退格/Tab/方向键或单个字符，可带修饰键                                       |
+| `iphone_swipe`      | 两个窗口坐标之间滑动（`expect`、`expect_change`、`cursor_mode`）                 |
+| `iphone_scroll_to`  | 滚到某个标签出现，`to_top: true` 回到顶部                                        |
+| `iphone_home`       | 主屏幕                                                                           |
+| `iphone_back`       | 返回箭头                                                                         |
+| `iphone_launch`     | 按名字启动 App，或在 Safari 打开网址                                             |
+| `iphone_app`        | App 切换器、Spotlight、强杀 App（`reset`）、重启镜像                             |
+| `iphone_clipboard`  | 通过通用剪贴板取手机上的精确文本（需接力）                                       |
+| `iphone_run`        | 一次调用重放多步流程                                                             |
+| `iphone_raw`        | 逃生舱：按名字调任意引擎工具，参数按已装引擎校验                                 |
+| `iphone_gesture`    | 长按、双击、拖拽、捏合、旋转、摇晃                                               |
+| `iphone_notes`      | 按 App 记一行备忘，下次会话还能读到                                              |
+| `iphone_listen`     | 把手机正在播放的声音转成文字                                                     |
+| `iphone_network`    | 飞行模式、Wi-Fi、蜂窝的开关                                                      |
+| `iphone_touch`      | 一根手指跨调用按住：`begin`、`move`、`end`、`cancel`                             |
+| `iphone_hold`       | 按住键盘按键（可同时带鼠标拖拽）一段时间                                         |
+| `iphone_record`     | 把镜像画面录成 `.mov`：`start`，之后 `stop`                                      |
+| `iphone_measure`    | 测一次跳转耗时：执行动作、等文字出现、报告用了多久                               |
+| `iphone_target`     | 列出自动化目标，或切换这些工具驱动哪一个                                         |
 
-| 工具             | 做什么                                               |
-| ---------------- | ---------------------------------------------------- |
-| `iphone_gesture` | 长按、双击、拖拽、捏合、旋转、摇晃                   |
-| `iphone_touch`   | 一根手指跨调用按住：`begin`、`move`、`end`、`cancel` |
-| `iphone_hold`    | 按住键盘按键（可同时带鼠标拖拽）一段时间             |
-| `iphone_record`  | 把镜像画面录成 `.mov`：`start`，之后 `stop`          |
-| `iphone_measure` | 测一次跳转耗时：执行动作、等文字出现、报告用了多久   |
-| `iphone_target`  | 列出自动化目标，或切换这些工具驱动哪一个             |
-| `iphone_notes`   | 按 App 记一行备忘，下次会话还能读到                  |
-| `iphone_listen`  | 把手机正在播放的声音转成文字                         |
-| `iphone_network` | 飞行模式、Wi-Fi、蜂窝的开关                          |
-
-24 个工具每次激活都全量注册；`iphone_raw` 留给引擎以后新增的东西。
-
-插件自带 `iphone-mirroring` 技能，它会教模型：先读屏、一次只做一个动作、读屏幕的变化、以屏幕上的语言为准。
-
-输入文字——以及按名字启动 App（本质是往 Spotlight 里输入）——都可能走 Mac 剪贴板，所以 iOS 可能盖上一层
-「允许粘贴」弹窗。插件会应答这个弹窗，并在判定粘贴落地前重读一遍屏幕。想彻底不再弹，在手机上给这个 App
-设一次：「设置 → 应用 → 该应用 → 从其他 App 粘贴 → 允许」。
+插件自带 `iphone-mirroring` 技能。
 
 ## 配置
-
-有一个设置属于用户，直接在插件页里改（插件 → iPhone 镜像 → 这一行上的配置入口）：
 
 | 设置        | 默认值      | 含义                                                    |
 | ----------- | ----------- | ------------------------------------------------------- |
 | `approvals` | `sensitive` | 哪些动作前走 DSH 审批弹窗：`sensitive` / `all` / `none` |
-
-其余覆盖项（`bin`、`surface`、`screenChars`、`deltaMax`、`pasteConsent`、`inputPath`、超时、
-`maxRestarts`）仍然留在 `cordis.patch.yml` 里，给需要绕过默认值的开发者。
 
 ## 工作方式
 
@@ -113,13 +100,6 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
   重启带退避。
 - 零运行时依赖。读屏回传算法、审批闸门和面板的信任边界在
   [docs/zh/architecture.md](docs/zh/architecture.md)。
-
-## 安全
-
-- 手机是真的：消息会发出去，订单会下，文件会删。技能要求模型先看再动、不可逆前先问，`approvals` 还能
-  在上面再压一道闸。
-- 绝不输入密码、PIN 或一次性验证码。没有工具会拦你，拦你的是这些说明。
-- 除了本机 DSH Web 服务，插件不新增网络面：面板路由只接受回环请求，且不渲染 HTML。
 
 ## 排障
 

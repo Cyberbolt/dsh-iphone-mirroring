@@ -48,8 +48,7 @@ URL works the same way.
 
 </details>
 
-Uninstall: remove it on the Plugins page and the tools, the skill and the panel route go with it; the
-engine child process exits too.
+Uninstall: remove it on the Plugins page.
 
 ## What you can ask for
 
@@ -57,58 +56,42 @@ engine child process exits too.
 
 ## Tools
 
-| Tool                          | What it does                                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------- |
-| `iphone_status`               | connection state; `deep: true` runs the full health check, `orientation: true` reports the window |
-| `iphone_screen`               | screen text with tap points (`query`, `scroll`, `at`, `settle_ms`, `text_only`, `image`)          |
-| `iphone_screenshot`           | the screen as a PNG image (`region`, `scale`)                                                     |
-| `iphone_tap`                  | tap text (OCR-matched) or a point; `index` for duplicates, `expect_change`, what changed          |
-| `iphone_type`                 | type into the focused field (`clear`, `keyboard_layout`)                                          |
-| `iphone_key`                  | return/escape/tab/delete/arrows or one character, with modifiers                                  |
-| `iphone_swipe`                | swipe between two window points (`expect`, `expect_change`, `cursor_mode`)                        |
-| `iphone_scroll_to`            | scroll until a label shows, or `to_top: true` back to the top                                     |
-| `iphone_home` / `iphone_back` | Home Screen / back chevron                                                                        |
-| `iphone_launch`               | launch an app by name, or open a URL in Safari                                                    |
-| `iphone_app`                  | app switcher, Spotlight, force-quit an app (`reset`), restart mirroring                           |
-| `iphone_clipboard`            | exact text off the phone through Universal Clipboard (needs Handoff)                              |
-| `iphone_run`                  | replay a multi-step flow in one call                                                              |
-| `iphone_raw`                  | escape hatch: any engine tool by name, validated against the installed engine                     |
-
-Gestures and specialised tools, registered the same way:
-
-| Tool             | What it does                                                             |
-| ---------------- | ------------------------------------------------------------------------ |
-| `iphone_gesture` | long press, double tap, drag, pinch, rotate, shake                       |
-| `iphone_touch`   | one finger held across calls: `begin`, `move`, `end`, `cancel`           |
-| `iphone_hold`    | keyboard keys (and an optional mouse drag) held for a duration           |
-| `iphone_record`  | record the mirrored screen to a `.mov`: `start`, later `stop`            |
-| `iphone_measure` | time a transition: run an action, wait for text, report how long it took |
-| `iphone_target`  | list automation targets, or switch which one the tools drive             |
-| `iphone_notes`   | one-line notes per app, read back in a later session                     |
-| `iphone_listen`  | transcribe what the phone is playing                                     |
-| `iphone_network` | airplane, Wi-Fi and cellular toggles                                     |
-
 All 24 tools register on every activation; `iphone_raw` stays for whatever the engine grows next.
 
-The plugin also ships an `iphone-mirroring` skill: it teaches the model to read the screen first, make
-one move at a time, read what changed, and follow the language the screen shows.
+| Tool                | What it does                                                                                      |
+| ------------------- | ------------------------------------------------------------------------------------------------- |
+| `iphone_status`     | connection state; `deep: true` runs the full health check, `orientation: true` reports the window |
+| `iphone_screen`     | screen text with tap points (`query`, `scroll`, `at`, `settle_ms`, `text_only`, `image`)          |
+| `iphone_screenshot` | the screen as a PNG image (`region`, `scale`)                                                     |
+| `iphone_tap`        | tap text (OCR-matched) or a point; `index` for duplicates, `expect_change`, what changed          |
+| `iphone_type`       | type into the focused field (`clear`, `keyboard_layout`)                                          |
+| `iphone_key`        | return/escape/tab/delete/arrows or one character, with modifiers                                  |
+| `iphone_swipe`      | swipe between two window points (`expect`, `expect_change`, `cursor_mode`)                        |
+| `iphone_scroll_to`  | scroll until a label shows, or `to_top: true` back to the top                                     |
+| `iphone_home`       | Home Screen                                                                                       |
+| `iphone_back`       | the back chevron                                                                                  |
+| `iphone_launch`     | launch an app by name, or open a URL in Safari                                                    |
+| `iphone_app`        | app switcher, Spotlight, force-quit an app (`reset`), restart mirroring                           |
+| `iphone_clipboard`  | exact text off the phone through Universal Clipboard (needs Handoff)                              |
+| `iphone_run`        | replay a multi-step flow in one call                                                              |
+| `iphone_raw`        | escape hatch: any engine tool by name, validated against the installed engine                     |
+| `iphone_gesture`    | long press, double tap, drag, pinch, rotate, shake                                                |
+| `iphone_notes`      | one-line notes per app, read back in a later session                                              |
+| `iphone_listen`     | transcribe what the phone is playing                                                              |
+| `iphone_network`    | airplane, Wi-Fi and cellular toggles                                                              |
+| `iphone_touch`      | one finger held across calls: `begin`, `move`, `end`, `cancel`                                    |
+| `iphone_hold`       | keyboard keys (and an optional mouse drag) held for a duration                                    |
+| `iphone_record`     | record the mirrored screen to a `.mov`: `start`, later `stop`                                     |
+| `iphone_measure`    | time a transition: run an action, wait for text, report how long it took                          |
+| `iphone_target`     | list automation targets, or switch which one the tools drive                                      |
 
-Typing, and launching an app by name (it types into Spotlight), can go through the Mac pasteboard, so
-iOS may cover the app with an **Allow Paste** alert. The plugin answers that alert and re-reads the
-screen before deciding the paste landed. To stop the alert for good, allow pastes per app once: iPhone
-Settings → Apps → _the app_ → Paste from Other Apps → Allow.
+The plugin also ships an `iphone-mirroring` skill.
 
 ## Configure
-
-One setting belongs to a user, and the plugin page edits it (Plugins → iPhone Mirroring → the row's
-configure control):
 
 | Setting     | Default     | Meaning                                                                     |
 | ----------- | ----------- | --------------------------------------------------------------------------- |
 | `approvals` | `sensitive` | which actions pause for a DSH approval prompt: `sensitive` / `all` / `none` |
-
-The other overrides (`bin`, `surface`, `screenChars`, `deltaMax`, `pasteConsent`, `inputPath`,
-timeouts, `maxRestarts`) stay in `cordis.patch.yml` for a developer who needs to escape a default.
 
 ## How it works
 
@@ -120,15 +103,6 @@ timeouts, `maxRestarts`) stay in `cordis.patch.yml` for a developer who needs to
   the child rather than replaying a half-sent action, and restarts with backoff.
 - Zero runtime dependencies. The read-back algorithm, the approval gate and the panel's trust boundary
   are in [docs/architecture.md](docs/architecture.md).
-
-## Safety
-
-- The phone is real: messages send, orders place, files delete. The skill tells the model to look
-  before acting and to ask before anything irreversible, and `approvals` can gate the risky calls on
-  top of that.
-- Never type a password, PIN or one-time code. No tool stops you; the instructions do.
-- The plugin adds no network surface beyond the local DSH web server: the panel route accepts loopback
-  requests only and never renders HTML.
 
 ## Troubleshooting
 
