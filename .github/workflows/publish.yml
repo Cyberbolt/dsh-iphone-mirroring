@@ -185,6 +185,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
+          GH_DEBUG: api
         run: |
           set -euo pipefail
           version="${{ steps.version.outputs.version }}"
