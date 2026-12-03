@@ -26,7 +26,7 @@ DSH 0.2.2-rc.5 or newer.
    **Accessibility** to DeepSeek Harness.
 3. Tell DSH to work the iPhone.
 
-![The plugin card (Chinese-locale DSH): the engine in use and its protocol, the bundled copy with its digest, and the health checks](https://raw.githubusercontent.com/Cyberbolt/dsh-iphone-mirroring/main/docs/plugin-card.png)
+![](https://raw.githubusercontent.com/Cyberbolt/dsh-iphone-mirroring/main/docs/plugin-card.png)
 
 From the command line:
 
@@ -42,9 +42,6 @@ pnpm install --ignore-scripts
 pnpm pack
 dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile>
 ```
-
-`pnpm pack` runs `prepack`, which builds `dist/` and puts the pinned engine into `vendor/`. A tarball
-URL works the same way.
 
 </details>
 
@@ -87,9 +84,9 @@ The plugin also ships an `iphone-mirroring` skill.
 
 ## Configure
 
-| Setting     | Default     | Meaning                                                                                                                |
-| ----------- | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `approvals` | `sensitive` | `sensitive`: only risky actions; `all`: every call that changes the phone, taps and typing included; `none`: never ask |
+| Setting     | Default     | Meaning                                                                                                                                  |
+| ----------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `approvals` | `sensitive` | `sensitive`: only ask about risky actions; `all`: ask about any call that changes the phone, taps and typing included; `none`: never ask |
 
 ## How it works
 
@@ -141,8 +138,6 @@ pnpm vendor:engine   # fetch and verify the pinned engine into vendor/
 pnpm check           # build, typecheck, lint, unit tests, package shape
 pnpm e2e             # read-only live check against the real engine
 ```
-
-Setup, the engine pin and the publish workflow: [docs/contributing.md](docs/contributing.md).
 
 ## License
 

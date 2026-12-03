@@ -24,7 +24,7 @@ macOS 权限）→ 指挥 DSH 操作 iPhone。
 2. 打开插件卡片，跑一遍健康检查。macOS 询问时，把**屏幕录制**和**辅助功能**授权给 DeepSeek Harness。
 3. 指挥 DSH 操作 iPhone。
 
-![插件卡片（中文界面的 DSH）：正在用的引擎与协议、随包内置的副本及其摘要，以及健康检查](https://raw.githubusercontent.com/Cyberbolt/dsh-iphone-mirroring/main/docs/plugin-card.png)
+![](https://raw.githubusercontent.com/Cyberbolt/dsh-iphone-mirroring/main/docs/plugin-card.png)
 
 命令行安装：
 
@@ -40,9 +40,6 @@ pnpm install --ignore-scripts
 pnpm pack
 dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile>
 ```
-
-`pnpm pack` 会执行 `prepack`，把 `dist/` 构建出来，并把固定版本的引擎放进 `vendor/`。tarball 的 URL
-同样可用。
 
 </details>
 
@@ -85,9 +82,9 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 ## 配置
 
-| 设置        | 默认值      | 含义                                                                                             |
-| ----------- | ----------- | ------------------------------------------------------------------------------------------------ |
-| `approvals` | `sensitive` | `sensitive`：只问有风险的动作；`all`：所有会改动手机的调用都问，包括点击、输入；`none`：从不询问 |
+| 设置        | 默认值      | 含义                                                                                               |
+| ----------- | ----------- | -------------------------------------------------------------------------------------------------- |
+| `approvals` | `sensitive` | `sensitive`：只询问有风险的动作；`all`：询问任何会改动手机的调用，包括点击、输入；`none`：从不询问 |
 
 ## 工作方式
 
@@ -95,7 +92,7 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 ```text
 你的要求 → 调用 iphone_* 工具 → 校验参数 → 排队
-         → 引擎取帧并识别 → 返回时带上屏幕的变化
+         → 引擎取帧并识别 → 返回时带上屏幕变化
 ```
 
 ## 排障
@@ -138,8 +135,6 @@ pnpm vendor:engine   # 下载并校验固定版本的引擎到 vendor/
 pnpm check           # 构建、类型检查、lint、单测、包体形态
 pnpm e2e             # 对着真引擎跑的只读联调
 ```
-
-装环境、引擎固定与发布流程：[docs/zh/contributing.md](docs/zh/contributing.md)。
 
 ## 许可
 
