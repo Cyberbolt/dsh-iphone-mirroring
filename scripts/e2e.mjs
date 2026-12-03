@@ -215,7 +215,6 @@ try {
       surface: 'delta',
       screenChars: 400,
       deltaMax: 8,
-      advancedTools: true,
       logger,
       ...(bundled.state === 'present' && bundled.manifest?.binarySha256 !== undefined
         ? {

@@ -1,5 +1,5 @@
 /**
- * Writing the two user settings from the plugin page.
+ * Writing the user setting from the plugin page.
  *
  * The panel route never touches the profile's `cordis.patch.yml` itself: it
  * asks the host's configuration editor, which owns validation, serialization

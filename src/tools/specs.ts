@@ -2,10 +2,11 @@
  * The model-facing tool surface.
  *
  * Every tool is authored here rather than forwarded from the engine: the whole
- * point of the plugin is a small, stable, DSH-native vocabulary over a 45-tool
- * upstream server (~11.5k tokens of schemas). Parameter schemas are written in
- * the enforced JSON Schema subset, and `iphone_raw` keeps every upstream tool
- * reachable when this surface does not cover something.
+ * point of the plugin is a small, stable, DSH-native vocabulary (24 tools,
+ * ≈4.5k tokens of schemas) over a 45-tool upstream server (≈11.5k tokens).
+ * Parameter schemas are written in the enforced JSON Schema subset, and
+ * `iphone_raw` keeps every upstream tool reachable when this surface does not
+ * cover something.
  */
 
 import {
@@ -54,8 +55,6 @@ export interface ToolSpec {
   readonly resolveApproval?: (args: Args) => ApprovalClass;
   readonly surface: SurfaceMode;
   readonly timeoutMs: number;
-  /** Registered only when `advancedTools` is on. */
-  readonly advanced?: boolean;
   /** Map our arguments onto the upstream tool's arguments. */
   readonly build: (args: Args) => Record<string, unknown>;
 }
@@ -183,9 +182,12 @@ function corners(args: Args): { from_x: number; from_y: number; to_x: number; to
   return { from_x: fromX, from_y: fromY, to_x: toX, to_y: toY };
 }
 
-// ── the default surface ─────────────────────────────────────────────────────
+// ── everyday tools ──────────────────────────────────────────────────────────
+//
+// Every spec in this file is registered on every activation: the surface is
+// fixed, and the budget in `specs.test.ts` guards it against creeping prose.
 
-const CORE: readonly ToolSpec[] = [
+export const ALL_SPECS: readonly ToolSpec[] = [
   {
     name: 'iphone_status',
     upstream: 'status',
@@ -610,11 +612,13 @@ const CORE: readonly ToolSpec[] = [
       return { ...(raw as Record<string, unknown>) };
     },
   },
-];
 
-// ── advanced surface ────────────────────────────────────────────────────────
+  // ── gestures and specialised tools ────────────────────────────────────────
+  //
+  // Registered just like the rest: a long press or a drag is an everyday iOS
+  // action, and recording, timing, targets, notes, listening and network are
+  // what the escape hatch used to be needed for.
 
-const ADVANCED: readonly ToolSpec[] = [
   {
     name: 'iphone_gesture',
     upstream: 'long_press',
@@ -631,7 +635,6 @@ const ADVANCED: readonly ToolSpec[] = [
     approval: 'sensitive',
     surface: 'delta',
     timeoutMs: 120_000,
-    advanced: true,
     description:
       'Long press, double tap, drag, pinch, rotate, or shake: choose `action` and give the coordinates it needs (`shake` needs none). Two-finger gestures briefly bring the mirror window forward.',
     params: {
@@ -693,7 +696,6 @@ const ADVANCED: readonly ToolSpec[] = [
     approval: 'sensitive',
     surface: 'none',
     timeoutMs: 60_000,
-    advanced: true,
     description:
       'Keep or read notes about an app for later sessions: `note` saves one line under `topic`; without `note` it lists topics or reads one. `replaces` corrects an earlier line. Never store passwords, codes or personal content.',
     params: {
@@ -716,7 +718,6 @@ const ADVANCED: readonly ToolSpec[] = [
     approval: 'read',
     surface: 'none',
     timeoutMs: 120_000,
-    advanced: true,
     description:
       'Hear what the phone is playing (a reel, a voice message) as text. Start playback first; `language` is the phone language, for example fr-CA. Silence means nothing was playing.',
     params: {
@@ -733,7 +734,6 @@ const ADVANCED: readonly ToolSpec[] = [
     approval: 'sensitive',
     surface: 'after',
     timeoutMs: 120_000,
-    advanced: true,
     description:
       "Switch the phone's network: airplane_on/off, wifi_on/off, cellular_on/off. Turning airplane mode or Wi-Fi off can end the mirroring session.",
     params: {
@@ -752,7 +752,6 @@ const ADVANCED: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'none',
     timeoutMs: 60_000,
-    advanced: true,
     description:
       'Hold one finger across calls, for a virtual joystick or a long drag: `begin` at a point, `move` to another, then `end`. A held touch is released after 30 s idle; `cancel` always releases it.',
     params: {
@@ -781,7 +780,6 @@ const ADVANCED: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'none',
     timeoutMs: 90_000,
-    advanced: true,
     description:
       'Hold keyboard keys down for a while, optionally dragging the mouse at the same time: the input a game that switched to keyboard and mouse controls needs. The mirror window has to be frontmost.',
     params: {
@@ -817,7 +815,6 @@ const ADVANCED: readonly ToolSpec[] = [
     approval: 'sensitive',
     surface: 'none',
     timeoutMs: 120_000,
-    advanced: true,
     description:
       'Record the mirrored screen to a .mov file on the Mac: `start` (optionally with `output_path`), later `stop` to get the path. A recording that ended by itself still returns its file.',
     params: {
@@ -838,7 +835,6 @@ const ADVANCED: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'none',
     timeoutMs: 120_000,
-    advanced: true,
     description:
       'Time a screen transition: run `action` (for example "tap:Settings") and wait for `until`, then report how long it took. Fails when it takes longer than `max_seconds`.',
     params: {
@@ -868,7 +864,6 @@ const ADVANCED: readonly ToolSpec[] = [
     resolveApproval: (args) => (argString(args, 'action') === 'switch' ? 'sensitive' : 'read'),
     surface: 'none',
     timeoutMs: 60_000,
-    advanced: true,
     description:
       'List the automation targets the engine knows, or switch which one every tool drives. While a macOS window is the target, the curated iphone_* tools pause: switch back to "iphone" to drive the phone again.',
     params: {
@@ -883,14 +878,6 @@ const ADVANCED: readonly ToolSpec[] = [
     },
   },
 ];
-
-/** Every authored tool, default surface first. */
-export const ALL_SPECS: readonly ToolSpec[] = [...CORE, ...ADVANCED];
-
-/** The specs registered for one configuration. */
-export function selectSpecs(advancedTools: boolean): readonly ToolSpec[] {
-  return advancedTools ? ALL_SPECS : CORE;
-}
 
 /** Upstream tool names a spec may call, for drift checks and the panel. */
 export function upstreamNamesOf(spec: ToolSpec): readonly string[] {

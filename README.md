@@ -74,14 +74,21 @@ engine child process exits too.
 | `iphone_run`                  | replay a multi-step flow in one call                                                              |
 | `iphone_raw`                  | escape hatch: any engine tool by name, validated against the installed engine                     |
 
-<details>
-<summary>The nine advanced tools</summary>
+Gestures and specialised tools, registered the same way:
 
-`iphone_gesture` (long press, double tap, drag, pinch, rotate, shake), `iphone_touch` (a finger held
-across calls), `iphone_hold` (keys and mouse drags, held), `iphone_record`, `iphone_measure`,
-`iphone_target`, `iphone_notes`, `iphone_listen`, `iphone_network`.
+| Tool             | What it does                                                             |
+| ---------------- | ------------------------------------------------------------------------ |
+| `iphone_gesture` | long press, double tap, drag, pinch, rotate, shake                       |
+| `iphone_touch`   | one finger held across calls: `begin`, `move`, `end`, `cancel`           |
+| `iphone_hold`    | keyboard keys (and an optional mouse drag) held for a duration           |
+| `iphone_record`  | record the mirrored screen to a `.mov`: `start`, later `stop`            |
+| `iphone_measure` | time a transition: run an action, wait for text, report how long it took |
+| `iphone_target`  | list automation targets, or switch which one the tools drive             |
+| `iphone_notes`   | one-line notes per app, read back in a later session                     |
+| `iphone_listen`  | transcribe what the phone is playing                                     |
+| `iphone_network` | airplane, Wi-Fi and cellular toggles                                     |
 
-</details>
+All 24 tools register on every activation; `iphone_raw` stays for whatever the engine grows next.
 
 The plugin also ships an `iphone-mirroring` skill: it teaches the model to read the screen first, make
 one move at a time, read what changed, and follow the language the screen shows.
@@ -93,13 +100,15 @@ Settings → Apps → _the app_ → Paste from Other Apps → Allow.
 
 ## Configure
 
-Two settings belong to a user, and the plugin page edits them (Plugins → iPhone Mirroring → the row's
+One setting belongs to a user, and the plugin page edits it (Plugins → iPhone Mirroring → the row's
 configure control):
 
-| Setting         | Default     | Meaning                                                                     |
-| --------------- | ----------- | --------------------------------------------------------------------------- |
-| `approvals`     | `sensitive` | which actions pause for a DSH approval prompt: `sensitive` / `all` / `none` |
-| `advancedTools` | `false`     | add the nine opt-in tools                                                   |
+| Setting     | Default     | Meaning                                                                     |
+| ----------- | ----------- | --------------------------------------------------------------------------- |
+| `approvals` | `sensitive` | which actions pause for a DSH approval prompt: `sensitive` / `all` / `none` |
+
+The other overrides (`bin`, `surface`, `screenChars`, `deltaMax`, `pasteConsent`, `inputPath`,
+timeouts, `maxRestarts`) stay in `cordis.patch.yml` for a developer who needs to escape a default.
 
 ## How it works
 

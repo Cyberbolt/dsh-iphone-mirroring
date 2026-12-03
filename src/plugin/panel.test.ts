@@ -262,15 +262,12 @@ describe('panel route', () => {
     expect(response.body['actionError']).toContain('engine refused');
   });
 
-  it('saves the two user settings and nothing else', async () => {
+  it('saves the user setting and nothing else', async () => {
     const { options, actions } = harness();
-    const response = await call(
-      options,
-      postRequest({ action: 'saveConfig', approvals: 'all', advancedTools: true }),
-    );
+    const response = await call(options, postRequest({ action: 'saveConfig', approvals: 'all' }));
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ saved: true });
-    expect(actions).toEqual(['saveConfig:{"approvals":"all","advancedTools":true}']);
+    expect(actions).toEqual(['saveConfig:{"approvals":"all"}']);
   });
 
   it('refuses a setting the page does not own', async () => {
@@ -278,6 +275,10 @@ describe('panel route', () => {
     const surface = await call(options, postRequest({ action: 'saveConfig', surface: 'none' }));
     expect(surface.status).toBe(400);
     expect(surface.body['error']).toContain('unknown setting `surface`');
+    // A card left open across the upgrade still sends the removed key.
+    const legacy = await call(options, postRequest({ action: 'saveConfig', advancedTools: true }));
+    expect(legacy.status).toBe(400);
+    expect(legacy.body['error']).toContain('unknown setting `advancedTools`');
     const empty = await call(options, postRequest({ action: 'saveConfig' }));
     expect(empty.status).toBe(400);
     expect(empty.body['error']).toContain('no setting to save');

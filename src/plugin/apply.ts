@@ -34,7 +34,7 @@ import { InputPathSwitch } from '../engine/input-path.js';
 import { hostSupport, unsupportedSentence, type HostSupport } from '../engine/platform.js';
 import { describeError } from '../engine/result.js';
 import { buildToolDefinitions } from '../tools/build.js';
-import { selectSpecs } from '../tools/specs.js';
+import { ALL_SPECS } from '../tools/specs.js';
 import { TargetGuard } from '../tools/target.js';
 import { createLogger, type Logger } from '../util/log.js';
 import { registerApprovalGuard } from './approvals.js';
@@ -171,7 +171,6 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
       surface: config.surface,
       screenChars: config.screenChars,
       deltaMax: config.deltaMax,
-      advancedTools: config.advancedTools,
       pasteConsent: config.pasteConsent,
       ...(inputPath.maySwitch ? { hidInput: inputPath } : {}),
       logger,
@@ -192,7 +191,7 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
     }
     registerApprovalGuard(ctx, {
       mode: config.approvals,
-      specs: selectSpecs(config.advancedTools),
+      specs: ALL_SPECS,
       engine,
       logger,
     });

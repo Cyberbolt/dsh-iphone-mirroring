@@ -39,7 +39,7 @@ export class TargetGuard {
       'target-mismatch',
       `The engine is driving "${this.active}", not the iPhone.`,
       {
-        hint: 'Curated iphone_* tools only drive the iPhone. Switch back with `iphone_target` (if the advanced tools are on) or `iphone_raw` calling `switch_target` with target "iphone".',
+        hint: 'Curated iphone_* tools only drive the iPhone. Switch back with `iphone_target` (action "switch", target "iphone") or `iphone_raw` calling `switch_target`.',
       },
     );
   }

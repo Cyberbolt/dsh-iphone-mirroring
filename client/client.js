@@ -90,23 +90,20 @@ window.__ModuleLoader__.load({
         'Another client runs this same engine path too (for example an MCP row). Two writers can fight over the phone; disable one of them.',
       configTitle: 'Settings',
       configIntro:
-        'These two settings are yours. Saving writes them to this profile’s cordis.patch.yml and restarts this plugin, so the tools and the approval gate are rebuilt.',
+        'This setting is yours. Saving writes it to this profile’s cordis.patch.yml and restarts this plugin, so the tools and the approval gate are rebuilt.',
       configApprovals: 'Approvals',
       configApprovalsSensitive: 'Ask before risky actions (sensitive)',
       configApprovalsAll: 'Ask before every change (all)',
       configApprovalsNone: 'Never ask (none)',
       configApprovalsHint:
         'Read-only calls never ask. “all” covers every action that changes the phone; “none” leaves the engine’s own permissions as the only gate.',
-      configAdvancedTools: 'Advanced tools',
-      configAdvancedToolsHint:
-        'Adds the nine opt-in tools: gesture, touch, hold, record, measure, target, notes, listen, network. They add schema to every request.',
       configSave: 'Save',
       configSaving: 'Saving…',
       configSaved: 'Saved. This plugin row restarted with the new settings.',
       configFailed: 'That did not save: %v',
       configUnconfirmed: 'the plugin did not report the new value in time',
       configUnwritable:
-        'This profile cannot save plugin settings here. Set `approvals` or `advancedTools` under the same `id` in cordis.patch.yml, then restart DeepSeek Harness.',
+        'This profile cannot save plugin settings here. Set `approvals` under the same `id` in cordis.patch.yml, then restart DeepSeek Harness.',
       doctorTitle: 'Health checks',
       doctorRun: 'Run checks',
       doctorRunning: 'Running…',
@@ -173,23 +170,20 @@ window.__ModuleLoader__.load({
       concurrency: '还有另一个客户端在用同一个引擎路径（例如 MCP 行）。两个写手会抢同一台手机，关掉其中一个。',
       configTitle: '设置',
       configIntro:
-        '这两个设置属于你。保存会写进这个 profile 的 cordis.patch.yml，并重启这个插件，工具面和审批门随之重建。',
+        '这个设置属于你。保存会写进这个 profile 的 cordis.patch.yml，并重启这个插件，工具面和审批门随之重建。',
       configApprovals: '审批',
       configApprovalsSensitive: '有风险的动作前询问（sensitive）',
       configApprovalsAll: '每次改动都询问（all）',
       configApprovalsNone: '从不询问（none）',
       configApprovalsHint:
         '只读调用永远不问。`all` 覆盖所有会改动手机的动作；`none` 只剩引擎自己的权限配置这一道闸。',
-      configAdvancedTools: '高级工具',
-      configAdvancedToolsHint:
-        '再加上那 9 个可选工具：手势、触控、长按、录制、测量、定位、备忘、监听、网络。它们会给每次请求增加 schema。',
       configSave: '保存',
       configSaving: '正在保存…',
       configSaved: '已保存。这个插件行已按新设置重启。',
       configFailed: '没有保存成功：%v',
       configUnconfirmed: '插件没能在预期时间内报出新值',
       configUnwritable:
-        '这个 profile 不能在这里保存插件设置。请在 cordis.patch.yml 里按同一个 `id` 设置 `approvals` 或 `advancedTools`，然后重启 DeepSeek Harness。',
+        '这个 profile 不能在这里保存插件设置。请在 cordis.patch.yml 里按同一个 `id` 设置 `approvals`，然后重启 DeepSeek Harness。',
       doctorTitle: '健康检查',
       doctorRun: '运行检查',
       doctorRunning: '正在检查…',
@@ -461,17 +455,13 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /** Whether a fresh panel state already carries the settings that were sent. */
+    /** Whether a fresh panel state already carries the setting that was sent. */
     function savedSettings(config, wanted) {
-      return (
-        !!config &&
-        config.approvals === wanted.approvals &&
-        (config.advancedTools === true) === wanted.advancedTools
-      );
+      return !!config && config.approvals === wanted.approvals;
     }
 
     /**
-     * The two settings a user owns, saved through the Host's configuration
+     * The setting a user owns, saved through the Host's configuration
      * editor. The write restarts this plugin row before the editor resolves, so
      * the save request's own answer cannot be trusted; success is confirmed by
      * reading the effective values back, and only then is it reported.
@@ -482,10 +472,9 @@ window.__ModuleLoader__.load({
       const [saving, setSaving] = useState(false);
       const [note, setNote] = useState(null);
       const writable = state.configWritable === true && typeof config.approvals === 'string';
-      const current = { approvals: config.approvals, advancedTools: config.advancedTools === true };
+      const current = { approvals: config.approvals };
       const value = draft || current;
-      const dirty =
-        value.approvals !== current.approvals || value.advancedTools !== current.advancedTools;
+      const dirty = value.approvals !== current.approvals;
 
       const change = (patch) => {
         setDraft(Object.assign({}, value, patch));
@@ -495,7 +484,7 @@ window.__ModuleLoader__.load({
       const save = async () => {
         setSaving(true);
         setNote(null);
-        const wanted = { approvals: value.approvals, advancedTools: value.advancedTools === true };
+        const wanted = { approvals: value.approvals };
         let failure = null;
         try {
           const answer = await request('saveConfig', wanted);
@@ -559,26 +548,9 @@ window.__ModuleLoader__.load({
           : h(
               'p',
               { className: 'dsh-im-sub' },
-              'approvals: ' + current.approvals + ' · advancedTools: ' + String(current.advancedTools),
+              'approvals: ' + current.approvals,
             ),
-        writable
-          ? h(
-              'div',
-              { className: 'dsh-im-field' },
-              h(
-                'label',
-                { className: 'dsh-im-check' },
-                h('input', {
-                  type: 'checkbox',
-                  checked: value.advancedTools === true,
-                  disabled: saving || busy,
-                  onChange: (event) => change({ advancedTools: event.target.checked }),
-                }),
-                h('span', { className: 'dsh-im-label' }, t('configAdvancedTools')),
-              ),
-              h('p', { className: 'dsh-im-hint' }, t('configAdvancedToolsHint')),
-            )
-          : h('p', { className: 'dsh-im-hint' }, t('configUnwritable')),
+        writable ? null : h('p', { className: 'dsh-im-hint' }, t('configUnwritable')),
         writable
           ? h(
               'div',

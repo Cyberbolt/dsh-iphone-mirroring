@@ -38,7 +38,7 @@ engine, the patch file, Apple Silicon). When it fails, the message names the fil
 | Path          | What lives there                                                                                              |
 | ------------- | ------------------------------------------------------------------------------------------------------------- |
 | `src/engine/` | the child process: binary lookup, NDJSON JSON-RPC, restarts, result and error shapes                          |
-| `src/tools/`  | tool specs, the curated core set, the advanced set, read-back and the target guard                            |
+| `src/tools/`  | the tool specs, the curated surface, read-back and the target guard                                           |
 | `src/plugin/` | activation, config resolution and the settings write, approvals, the skill manual, the panel route and doctor |
 | `client/`     | the browser bundle for the plugin card                                                                        |
 | `locale/`     | `en.json` and `zh.json`; the two files must keep exactly the same keys                                        |

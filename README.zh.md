@@ -71,14 +71,21 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 | `iphone_run`                  | 一次调用重放多步流程                                                             |
 | `iphone_raw`                  | 逃生舱：按名字调任意引擎工具，参数按已装引擎校验                                 |
 
-<details>
-<summary>九个高级工具</summary>
+手势与专项工具，和上面一样常驻注册：
 
-`iphone_gesture`（长按、双击、拖拽、捏合、旋转、摇晃）、`iphone_touch`（手指跨调用按住）、`iphone_hold`
-（按键与鼠标拖拽按住）、`iphone_record`、`iphone_measure`、`iphone_target`、`iphone_notes`、
-`iphone_listen`、`iphone_network`。
+| 工具             | 做什么                                               |
+| ---------------- | ---------------------------------------------------- |
+| `iphone_gesture` | 长按、双击、拖拽、捏合、旋转、摇晃                   |
+| `iphone_touch`   | 一根手指跨调用按住：`begin`、`move`、`end`、`cancel` |
+| `iphone_hold`    | 按住键盘按键（可同时带鼠标拖拽）一段时间             |
+| `iphone_record`  | 把镜像画面录成 `.mov`：`start`，之后 `stop`          |
+| `iphone_measure` | 测一次跳转耗时：执行动作、等文字出现、报告用了多久   |
+| `iphone_target`  | 列出自动化目标，或切换这些工具驱动哪一个             |
+| `iphone_notes`   | 按 App 记一行备忘，下次会话还能读到                  |
+| `iphone_listen`  | 把手机正在播放的声音转成文字                         |
+| `iphone_network` | 飞行模式、Wi-Fi、蜂窝的开关                          |
 
-</details>
+24 个工具每次激活都全量注册；`iphone_raw` 留给引擎以后新增的东西。
 
 插件自带 `iphone-mirroring` 技能，它会教模型：先读屏、一次只做一个动作、读屏幕的变化、以屏幕上的语言为准。
 
@@ -88,12 +95,14 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 ## 配置
 
-有两个设置属于用户，直接在插件页里改（插件 → iPhone 镜像 → 这一行上的配置入口）：
+有一个设置属于用户，直接在插件页里改（插件 → iPhone 镜像 → 这一行上的配置入口）：
 
-| 设置            | 默认值      | 含义                                                    |
-| --------------- | ----------- | ------------------------------------------------------- |
-| `approvals`     | `sensitive` | 哪些动作前走 DSH 审批弹窗：`sensitive` / `all` / `none` |
-| `advancedTools` | `false`     | 加上那 9 个可选工具                                     |
+| 设置        | 默认值      | 含义                                                    |
+| ----------- | ----------- | ------------------------------------------------------- |
+| `approvals` | `sensitive` | 哪些动作前走 DSH 审批弹窗：`sensitive` / `all` / `none` |
+
+其余覆盖项（`bin`、`surface`、`screenChars`、`deltaMax`、`pasteConsent`、`inputPath`、超时、
+`maxRestarts`）仍然留在 `cordis.patch.yml` 里，给需要绕过默认值的开发者。
 
 ## 工作方式
 

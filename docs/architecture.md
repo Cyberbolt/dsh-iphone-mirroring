@@ -6,7 +6,7 @@ to the native engine.
 ```text
 DSH host
 └─ plugin row `iphone-mirroring`          src/index.ts · src/plugin/apply.ts
-   ├─ tools (15, +9 advanced)             src/tools/specs.ts → build.ts
+   ├─ tools (24)                          src/tools/specs.ts → build.ts
    ├─ approval guard                      src/plugin/approvals.ts   (tools/pre-execute)
    ├─ target guard                        src/tools/target.ts
    ├─ paste-permission prompt handling    src/tools/consent.ts
@@ -24,15 +24,19 @@ four things the row cannot:
 
 |                        | MCP row                                  | plugin row                                                                     |
 | ---------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
-| Tools in every request | 45                                       | 15 (+9 behind `advancedTools`), ≈2.9k tokens of schema instead of ≈11.5k       |
+| Tools in every request | 45                                       | 24, ≈4.5k tokens of schema instead of ≈11.5k                                   |
 | Names / descriptions   | `mcp__mirroir__describe_screen`, English | `iphone_screen`, English (model-facing prose has one language)                 |
 | Risk gate              | upstream `permissions.json` only         | + DSH approval prompts per tool class (`ask` / `never`, audited)               |
 | After an action        | read the screen again                    | the reply carries `<surface>`: the screen now, what appeared, what disappeared |
 
 The numbers were measured with `mirroir-mcp 0.53.0` on both sides (name + description + parameter
-schema; 4 chars per token); `src/tools/specs.test.ts` asserts the budget, so it cannot drift silently.
-The curated surface is what a model actually needs to work a phone; the rest stays reachable through
-`iphone_raw`. This reasoning is for maintainers — the README states the benefit without the
+schema; 4 chars per token): the 24 curated tools total 17,883 characters, ≈4.5k tokens. Every spec is
+authored here and every spec registers, so the surface is fixed; `src/tools/specs.test.ts` asserts the
+budget, so it cannot drift silently. The curated surface is what a model actually needs to work a
+phone; the rest stays reachable through `iphone_raw`. The plugin used to gate nine of the 24 behind an
+`advancedTools` setting and dropped that gate in 0.7.0: it saved ≈1.4k tokens per request while hiding
+`long_press` and `drag`, which are everyday iOS actions, and a default-off switch is a capability the
+model does not know exists. This reasoning is for maintainers — the README states the benefit without the
 comparison.
 
 ## Why the engine is a bundled child process
@@ -229,14 +233,14 @@ surfaces where a drag does not scroll:
    screen it had paid for was lost with the error.
 
 When the first drag moves nothing there is no join to make, and the walk asks whether the surface or the
-*input path* is what refused. Measured on macOS 26.6.1 with engine 0.53.0: the engine's default
+_input path_ is what refused. Measured on macOS 26.6.1 with engine 0.53.0: the engine's default
 window-records path lands taps, typing, launching and Home-Screen paging, but a scroll into a Safari page
 or into the App Library moved nothing at all — under a drag, a flick, a slow `drag`, the space key, the
 engine's own `scroll_to` (nine scrolls) and its own walk alike — while the very same gesture with the
 engine on HID input scrolled at once. So the walk retries itself once on HID input before giving up: the
 switch costs an engine restart and brings iPhone Mirroring to the front for the call, and the reply says
 both. Only when HID moves nothing either does the engine's own walk answer instead — bounded at 40
-seconds, because it can be just as slow. That answer is only taken when the engine says it *measured* the
+seconds, because it can be just as slow. That answer is only taken when the engine says it _measured_ the
 page move: its `_meta` carries `total_offset`, and `total_offset=0` is how it reports a walk
 that revealed nothing — filed under `stop_reason=end_of_content`, the same word it uses for a page that is
 really over. Measured on Safari: the engine walked, moved nothing, and reported `scroll_count=1
@@ -321,7 +325,7 @@ And when no primitive works, the reply says so instead of naming another. That i
 moved nothing answers: `stopped=no-move`, with the measurement named, and a sentence telling the caller
 not to send the swipe again. An answer that admits it cannot reach the rest of the page is worth more
 than a smooth-looking page that is one screen long. What it must not do is blame the phone when the
-blame belongs to the input path — see *How a page read is walked*, where the same measurement first
+blame belongs to the input path — see _How a page read is walked_, where the same measurement first
 read as "this device cannot scroll a web page" and was really the window-records path refusing the
 scroll.
 
@@ -332,7 +336,7 @@ Three of them are retried rather than described, because the retry is the same a
   (three or more short labels on one line, the same test the engine uses for its own icon rows), the
   plugin taps thirty points above the name once and reports whether that moved the screen. A word in a
   menu or a paragraph shares its row with prose, so it is never moved. The retry also runs when the
-  no-op arrives as an engine *error* rather than an answer — `expect_change` turns "the screen read the
+  no-op arrives as an engine _error_ rather than an answer — `expect_change` turns "the screen read the
   same" into a failure, which is exactly the call that needs the retry. Measured: a tap on a Home
   Screen folder's name with `expect_change` failed, and the folder opened only when the point was
   tapped by hand.
@@ -364,10 +368,10 @@ Three of them are retried rather than described, because the retry is the same a
   open on a page, the label search found no "Safari" (the page was drawn instead) and Spotlight's
   route came back empty, so the call answered with advice rather than typing the URL into the browser
   it was looking at.
-  The label is matched as a *prefix* and the **topmost** one wins: a measured Spotlight screen for
+  The label is matched as a _prefix_ and the **topmost** one wins: a measured Spotlight screen for
   "Safari" held the app as "Safari浏览器" at y=189, a Siri suggestion "Safari" at y=268 and two App
   Store rows below it ("App-Safari浏览器"). An exact-name match chose the suggestion, and the call
-  landed in the App Store; the ranked answer is the app. What a top hit responds to is its *icon*:
+  landed in the App Store; the ranked answer is the app. What a top hit responds to is its _icon_:
   tapping the name of that measured hit opened the App Store's Safari page, and the icon thirty points
   above it opened Safari — so the icon is tried first there.
 - **A launch Spotlight could not complete.** The paste may not land, or Spotlight may answer with
@@ -421,9 +425,10 @@ remaining rough edge, and a screenshot is the answer this plugin already points 
 
 ## Configuration surface
 
-The row accepts eleven keys, but only two are decisions a user has to make: `approvals` (what may pause
-for a confirmation) and `advancedTools` (how much tool surface the model sees). They are the only keys in
-the bundle patch and the only controls on the plugin card.
+The row accepts ten keys, but only one is a decision a user has to make: `approvals` (what may pause for
+a confirmation). It is the only key in the bundle patch and the only control on the plugin card. The
+`advancedTools` key the row used to accept was removed in 0.7.0; a profile that still carries it gets one
+warning at activation and the next save from the card drops it.
 
 The other nine tune the engine process or the read-back (`bin`, `surface`, `screenChars`, `deltaMax`,
 `pasteConsent`, `inputPath`, `timeoutMs`, `startTimeoutMs`, `maxRestarts`). They stay accepted so a
@@ -433,8 +438,9 @@ the phone.
 
 Writes go through the host's configuration editor — `ctx.get('configEditor').edit(entry, change)` with
 `entry` from `ctx.fiber` — never through this plugin reading and rewriting the profile patch. Because the
-bundle patch declares only the two user keys, a save writes those plus any advanced override the user set
-by hand, so a later change to an internal default still reaches an install that used the card.
+bundle patch declares only the user key, a save writes that plus any advanced override the user set by
+hand, so a later change to an internal default still reaches an install that used the card. A removed
+key is the exception: the save drops it, because it no longer means anything.
 
 ## Approvals
 
@@ -479,8 +485,8 @@ cached for a minute because the card polls every five seconds.
 `webServer.register({ kind: 'exact', path: '/dsh-iphone-mirroring/panel', handler })` serves JSON to
 the plugin card. The handler refuses anything that is not a loopback peer with a loopback `Host`, and
 a cross-site `Origin`; POST bodies must be JSON under 4 KiB. Actions are limited to: run `doctor`,
-probe the connection, restart the engine, copy the install command, and save the two user settings. The
-save action validates the patch itself (only `approvals` and `advancedTools`), hands it to the
+probe the connection, restart the engine, copy the install command, and save the user setting. The
+save action validates the patch itself (only `approvals`), hands it to the
 configuration editor, and returns the editor's refusal verbatim; it never writes the profile patch and
 never reports success it did not get. The state it returns adds the bundled engine's status, the peer
 scan and `configWritable` to what the engine reports.

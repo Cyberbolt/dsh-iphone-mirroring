@@ -3,7 +3,7 @@ import { catalog } from '../../test/helpers/catalog.js';
 import type { DshContext, PreToolDecision, ToolExecutionView } from '../dsh/contracts.js';
 import type { McpTool } from '../engine/client.js';
 import type { Engine } from '../engine/engine.js';
-import { ALL_SPECS, selectSpecs, type ToolSpec } from '../tools/specs.js';
+import { ALL_SPECS, type ToolSpec } from '../tools/specs.js';
 import { createLogger } from '../util/log.js';
 import { approvalPrompt, needsApproval, registerApprovalGuard } from './approvals.js';
 
@@ -166,7 +166,7 @@ describe('approvalPrompt', () => {
 });
 
 describe('registerApprovalGuard', () => {
-  const specs = selectSpecs(false);
+  const specs = ALL_SPECS;
 
   function harness(
     mode: 'sensitive' | 'all' | 'none',

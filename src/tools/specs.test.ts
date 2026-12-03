@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { paramsToSchema } from './params.js';
-import { ALL_SPECS, selectSpecs, upstreamFor, upstreamNamesOf, type ToolSpec } from './specs.js';
+import { ALL_SPECS, upstreamFor, upstreamNamesOf, type ToolSpec } from './specs.js';
 
 interface Baseline {
   readonly server: { readonly version: string | null };
@@ -97,8 +97,7 @@ function describeSpec(spec: ToolSpec): string {
 
 describe('tool surface', () => {
   it('keeps the default surface small and the naming uniform', () => {
-    expect(selectSpecs(false)).toHaveLength(15);
-    expect(selectSpecs(true)).toHaveLength(24);
+    expect(ALL_SPECS).toHaveLength(24);
     for (const spec of ALL_SPECS) {
       expect(spec.name).toMatch(/^iphone_[a-z0-9_]+$/);
       expect(describeSpec(spec)).not.toContain('undefined');
@@ -132,16 +131,12 @@ describe('tool surface', () => {
           }).length,
         0,
       );
-    // Upstream 0.53: 45 tools, 46,018 chars (≈11.5k tokens). These budgets leave
-    // headroom without giving the saving back. Measured on 2026-12-01 with the
-    // orientation, at/settle_ms and cursor_mode parameters in place; 11,600 after
-    // the paste-permission wording, and 12,100 for the read guidance that keeps a
-    // run from spending its budget on swipes that cannot scroll a web view: the
-    // reading order of a page read, the drag speed that makes a swipe useless for
-    // distance, and the status-bar tap behind `to_top`. Measured now: 11,987
-    // (core), 5,783 (advanced), before the plugin-side page walk.
-    expect(payload(selectSpecs(false))).toBeLessThanOrEqual(12_100);
-    expect(payload(selectSpecs(true).filter((spec) => spec.advanced))).toBeLessThanOrEqual(5_900);
+    // Upstream 0.53: 45 tools, 46,018 chars (≈11.5k tokens). The surface is fixed
+    // now — every spec registers, no opt-in gate — so this budget is what keeps a
+    // few helpful sentences from quietly giving the saving back. Measured on
+    // 2026-12-03 after removing the `advancedTools` gate: 17,883 chars total
+    // (≈4.5k tokens), 12,100 of them in the everyday tools.
+    expect(payload(ALL_SPECS)).toBeLessThanOrEqual(18_200);
   });
 });
 

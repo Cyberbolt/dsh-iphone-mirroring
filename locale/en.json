@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "iPhone Mirroring",
-    "description": "Lets DSH see your iPhone screen and tap, type, swipe and launch apps on it through macOS iPhone Mirroring, using 15 iphone_* tools (9 more opt-in) instead of a 45-tool MCP server. Actions that change the phone can pause for a DSH approval prompt, read-only calls skip it, screenshots come back as images, and one call reports what changed on screen. Needs an Apple Silicon Mac on macOS 15+ with a connected iPhone Mirroring window; Intel Macs are not supported. The Apache-2.0 mirroir-mcp engine ships inside the plugin, so there is no second install, your own mirroir-mcp still overrides it, and macOS permissions go to the app that runs the engine. Turn it off to remove the tools, the skill and the plugin panel; the MCP row it replaces can be re-enabled in cordis.patch.yml.",
+    "description": "Lets DSH see your iPhone screen and tap, type, swipe and launch apps on it through macOS iPhone Mirroring, using 24 iphone_* tools instead of a 45-tool MCP server. Actions that change the phone can pause for a DSH approval prompt, read-only calls skip it, screenshots come back as images, and one call reports what changed on screen. Needs an Apple Silicon Mac on macOS 15+ with a connected iPhone Mirroring window; Intel Macs are not supported. The Apache-2.0 mirroir-mcp engine ships inside the plugin, so there is no second install, your own mirroir-mcp still overrides it, and macOS permissions go to the app that runs the engine. Turn it off to remove the tools, the skill and the plugin panel; the MCP row it replaces can be re-enabled in cordis.patch.yml.",
     "detail": "docs/DETAIL.md"
   }
 }

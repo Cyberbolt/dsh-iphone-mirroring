@@ -77,7 +77,6 @@ function deps(engine: Engine, overrides: Partial<ToolDeps> = {}): ToolDeps {
     surface: 'delta',
     screenChars: 400,
     deltaMax: 8,
-    advancedTools: false,
     pasteConsent: 'auto',
     logger,
     ...overrides,
@@ -138,7 +137,7 @@ describe('buildToolDefinitions', () => {
   it('registers the default surface and validates its output schema', () => {
     const { engine } = stubEngine(() => TEXT('ok'));
     const definitions = buildToolDefinitions(deps(engine));
-    expect(definitions).toHaveLength(15);
+    expect(definitions).toHaveLength(24);
     for (const definition of definitions) {
       expect(definition.parameters.type).toBe('object');
       expect(definition.output.schema.type).toBe('object');
@@ -148,7 +147,7 @@ describe('buildToolDefinitions', () => {
 
   it('describes every definition in English only', () => {
     const { engine } = stubEngine(() => TEXT('ok'));
-    for (const definition of buildToolDefinitions(deps(engine, { advancedTools: true }))) {
+    for (const definition of buildToolDefinitions(deps(engine))) {
       expect(definition.description, definition.name).toMatch(/[A-Za-z]{3}/);
       expect(definition.description, definition.name).not.toMatch(/[\u3400-\u9fff]/);
     }
@@ -608,7 +607,7 @@ describe('argument rules', () => {
   for (const [name, args, message] of cases) {
     it(`rejects ${name} ${JSON.stringify(args)} before the engine is touched`, async () => {
       const { engine, calls } = stubEngine(() => TEXT('ok'));
-      const definition = toolOf(buildToolDefinitions(deps(engine, { advancedTools: true })), name);
+      const definition = toolOf(buildToolDefinitions(deps(engine)), name);
       await expect(definition.execute(args, { signal: SIGNAL })).rejects.toThrow(message);
       expect(calls).toHaveLength(0);
     });
@@ -632,7 +631,7 @@ describe('new tool mappings', () => {
     const { engine, calls } = stubEngine((name) =>
       TEXT(name === 'describe_screen' ? surfaceListing(['a']) : 'ok'),
     );
-    const definitions = buildToolDefinitions(deps(engine, { advancedTools: true }));
+    const definitions = buildToolDefinitions(deps(engine));
     await toolOf(definitions, 'iphone_tap').execute(
       { x: 1, y: 2, cursor_mode: 'preserving' },
       { signal: SIGNAL },
@@ -741,7 +740,7 @@ describe('new tool mappings', () => {
 
   it('passes a held drag through to hold_keys', async () => {
     const { engine, calls } = stubEngine(() => TEXT('Held the keys'));
-    const hold = toolOf(buildToolDefinitions(deps(engine, { advancedTools: true })), 'iphone_hold');
+    const hold = toolOf(buildToolDefinitions(deps(engine)), 'iphone_hold');
     await hold.execute(
       {
         keys: ['w'],
@@ -759,10 +758,7 @@ describe('new tool mappings', () => {
 
   it('sends the phase of a held touch', async () => {
     const { engine, calls } = stubEngine(() => TEXT('Touch end'));
-    const touch = toolOf(
-      buildToolDefinitions(deps(engine, { advancedTools: true })),
-      'iphone_touch',
-    );
+    const touch = toolOf(buildToolDefinitions(deps(engine)), 'iphone_touch');
     await touch.execute({ action: 'end' }, { signal: SIGNAL });
     await touch.execute({ action: 'move', x: 3, y: 4, duration_ms: 200 }, { signal: SIGNAL });
     expect(calls.map((call) => call.args)).toEqual([
@@ -784,7 +780,7 @@ describe('targets', () => {
       if (name === 'list_targets') return TEXT(LIST);
       return TEXT('ok');
     });
-    const tools = deps(engine, { advancedTools: true });
+    const tools = deps(engine);
     const definitions = buildToolDefinitions(tools);
     const raw = toolOf(definitions, 'iphone_raw');
     await raw.execute({ tool: 'switch_target', args: { target: 'telegram' } }, { signal: SIGNAL });
@@ -1627,7 +1623,10 @@ describe('walking a page', () => {
       return TEXT(SCREENS[0] ?? '');
     });
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
-    const value = (await definition.execute({ scroll: true, text_only: true }, { signal: SIGNAL })) as {
+    const value = (await definition.execute(
+      { scroll: true, text_only: true },
+      { signal: SIGNAL },
+    )) as {
       text: string;
     };
     // A walk keeps its points: without a `y` no line can be seen to move, and with
@@ -1653,7 +1652,10 @@ describe('walking a page', () => {
       return TEXT(SCREENS[0] ?? '');
     });
     const definition = toolOf(buildToolDefinitions(deps(engine)), 'iphone_screen');
-    const value = (await definition.execute({ scroll: true, text_only: true }, { signal: SIGNAL })) as {
+    const value = (await definition.execute(
+      { scroll: true, text_only: true },
+      { signal: SIGNAL },
+    )) as {
       text: string;
     };
     expect(value.text).toContain('- "引擎自己翻"');
@@ -1676,7 +1678,10 @@ describe('walking a page', () => {
       // The window path never moves the page; the HID path does.
       return TEXT(hid.state.active ? (ARTICLE[1] ?? '') : (ARTICLE[0] ?? ''));
     });
-    const definition = toolOf(buildToolDefinitions(deps(engine, { hidInput: hid })), 'iphone_screen');
+    const definition = toolOf(
+      buildToolDefinitions(deps(engine, { hidInput: hid })),
+      'iphone_screen',
+    );
     const value = (await definition.execute({ scroll: true }, { signal: SIGNAL })) as {
       text: string;
     };
@@ -1694,11 +1699,16 @@ describe('walking a page', () => {
         // The engine may report it as a failure or as an answer (measured both).
         return hid.state.active
           ? TEXT('Swiped from (174,429) to (174,84)')
-          : TEXT('Swiped from (174,429) to (174,84), but the screen did not move, also after a second swipe.');
+          : TEXT(
+              'Swiped from (174,429) to (174,84), but the screen did not move, also after a second swipe.',
+            );
       }
       return TEXT('ok');
     });
-    const definition = toolOf(buildToolDefinitions(deps(engine, { hidInput: hid })), 'iphone_swipe');
+    const definition = toolOf(
+      buildToolDefinitions(deps(engine, { hidInput: hid })),
+      'iphone_swipe',
+    );
     const value = (await definition.execute(
       { from_x: 174, from_y: 429, to_x: 174, to_y: 84 },
       { signal: SIGNAL },

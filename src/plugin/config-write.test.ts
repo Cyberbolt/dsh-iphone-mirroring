@@ -8,7 +8,7 @@ import {
 } from './config-write.js';
 
 const ENTRY = { options: { id: 'iphone-mirroring' } };
-const INHERITED = { approvals: 'sensitive', advancedTools: false };
+const INHERITED = { approvals: 'sensitive' };
 
 interface Saved {
   readonly entry: unknown;
@@ -20,14 +20,20 @@ interface FakeEditor {
   readonly saved: Saved[];
 }
 
-function fakeEditor(options: { entries?: readonly unknown[]; fail?: Error } = {}): FakeEditor {
+function fakeEditor(
+  options: {
+    entries?: readonly unknown[];
+    fail?: Error;
+    current?: Record<string, unknown>;
+  } = {},
+): FakeEditor {
   const saved: Saved[] = [];
   const editor: ConfigEditorService = {
     entries: () => options.entries ?? [ENTRY],
     edit: async (entry, change) => {
       if (options.fail !== undefined) throw options.fail;
       // What the host would hand a row whose user also hand-set `inputPath`.
-      const current = { ...INHERITED, inputPath: 'hid' };
+      const current = options.current ?? { ...INHERITED, inputPath: 'hid' };
       saved.push({ entry, next: change(current, INHERITED) });
     },
   };
@@ -83,10 +89,12 @@ describe('saveUserConfig', () => {
     ]);
   });
 
-  it('saves an advanced-tools toggle on its own', async () => {
-    const { editor, saved } = fakeEditor();
-    await saveUserConfig(host({ configEditor: editor }), { advancedTools: true });
-    expect(saved[0]?.next).toEqual({ ...INHERITED, inputPath: 'hid', advancedTools: true });
+  it('drops a removed key the profile still carries', async () => {
+    const { editor, saved } = fakeEditor({
+      current: { ...INHERITED, advancedTools: false },
+    });
+    await saveUserConfig(host({ configEditor: editor }), { approvals: 'all' });
+    expect(saved[0]?.next).toEqual({ approvals: 'all' });
   });
 
   it('reports a missing editor, a missing entry and an editor refusal', async () => {

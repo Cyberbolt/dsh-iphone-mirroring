@@ -53,7 +53,7 @@ import { appendPage, startPage, type PageLine, type PageText } from './page.js';
 import { CHROME_MAX_Y_PT, formatSharedRows } from './rows.js';
 import { boundRead, boundText, joinSections, toModelError } from './format.js';
 import { paramsToSchema } from './params.js';
-import { upstreamFor, selectSpecs, type ToolSpec } from './specs.js';
+import { ALL_SPECS, upstreamFor, type ToolSpec } from './specs.js';
 import {
   classifyScreen,
   diffScreen,
@@ -130,7 +130,6 @@ export interface ToolDeps {
   readonly surface: SurfaceConfig;
   readonly screenChars: number;
   readonly deltaMax: number;
-  readonly advancedTools: boolean;
   /**
    * Whether the plugin answers the iPhone's paste-permission prompt itself.
    * `off` leaves the prompt alone and reports it instead.
@@ -158,7 +157,7 @@ export interface ToolOutcome {
 
 /** Build every tool definition for one configuration. */
 export function buildToolDefinitions(deps: ToolDeps): ToolDefinition[] {
-  return selectSpecs(deps.advancedTools).map((spec) => makeDefinition(spec, deps));
+  return ALL_SPECS.map((spec) => makeDefinition(spec, deps));
 }
 
 function renderBlock(value: JsonValue): ContentBlock[] {
@@ -545,8 +544,7 @@ async function readBody(
   // two chats that both show "14:31" come back as one. When its answer has
   // nothing the screen in front of the caller did not already hold, the screen
   // itself is the better reply.
-  if (listing !== undefined && addsNoText(listing, engineText))
-    return boundRead(still ?? listing);
+  if (listing !== undefined && addsNoText(listing, engineText)) return boundRead(still ?? listing);
   return boundRead(listing ?? still ?? engineText);
 }
 
@@ -702,7 +700,7 @@ function formatPage(
       ? 'a screen shared no text with the one before it, so lines may be missing at that join'
       : undefined,
     stopped === 'no-move'
-      ? 'a drag did not move this page on window records or on HID input, and the engine\'s own walk did not move it either: it is at its end, or this surface ignores the gesture. Sending the swipe again does not help; what is here is the page as it stands'
+      ? "a drag did not move this page on window records or on HID input, and the engine's own walk did not move it either: it is at its end, or this surface ignores the gesture. Sending the swipe again does not help; what is here is the page as it stands"
       : undefined,
   ].filter((part): part is string => part !== undefined);
   return [

@@ -25,10 +25,23 @@ describe('resolveConfig', () => {
   });
 
   it('merges a partial override', () => {
-    const config = resolved({ advancedTools: true, screenChars: 300 });
-    expect(config.advancedTools).toBe(true);
+    const config = resolved({ screenChars: 300, deltaMax: 5 });
     expect(config.screenChars).toBe(300);
+    expect(config.deltaMax).toBe(5);
     expect(config.timeoutMs).toBe(DEFAULT_CONFIG.timeoutMs);
+  });
+
+  it('tells an upgrade what became of the removed key', () => {
+    const config = resolved({ advancedTools: false });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('`advancedTools` was removed');
+    expect(warnings[0]).toContain('registered on every activation');
+    expect(warnings[0]).toContain('cordis.patch.yml');
+    expect(config).toEqual(DEFAULT_CONFIG);
+  });
+
+  it('ignores a removed key whatever value it carries', () => {
+    expect(() => resolved({ advancedTools: 'yes' })).not.toThrow();
   });
 
   it('warns about unknown keys instead of failing', () => {
@@ -78,6 +91,7 @@ describe('resolveConfig', () => {
     expect(described['bin']).toBeUndefined();
     expect(described['surface']).toBe('delta');
     expect(described['pasteConsent']).toBe('auto');
+    expect(described['advancedTools']).toBeUndefined();
     for (const value of Object.values(described)) {
       expect(value).not.toBeUndefined();
     }
@@ -85,25 +99,23 @@ describe('resolveConfig', () => {
 });
 
 describe('readConfigPatch', () => {
-  it('owns exactly the two settings the page edits', () => {
-    expect([...USER_CONFIG_KEYS]).toEqual(['approvals', 'advancedTools']);
+  it('owns exactly the one setting the page edits', () => {
+    expect([...USER_CONFIG_KEYS]).toEqual(['approvals']);
   });
 
-  it('accepts either setting alone or both together', () => {
+  it('accepts the setting on its own', () => {
     expect(readConfigPatch({ approvals: 'all' })).toEqual({ approvals: 'all' });
-    expect(readConfigPatch({ advancedTools: true })).toEqual({ advancedTools: true });
-    expect(readConfigPatch({ approvals: 'none', advancedTools: false })).toEqual({
-      approvals: 'none',
-      advancedTools: false,
-    });
   });
 
-  it('refuses the advanced overrides the page must not write', () => {
+  it('refuses the advanced overrides and the removed key', () => {
     expect(() => readConfigPatch({ surface: 'none' })).toThrow(
-      /unknown setting `surface`; the plugin page edits: approvals, advancedTools/,
+      /unknown setting `surface`; the plugin page edits: approvals\./,
     );
     expect(() => readConfigPatch({ timeoutMs: 1000 })).toThrow(/unknown setting `timeoutMs`/);
     expect(() => readConfigPatch({ bin: '/opt/mirroir-mcp' })).toThrow(/unknown setting `bin`/);
+    expect(() => readConfigPatch({ advancedTools: true })).toThrow(
+      /unknown setting `advancedTools`/,
+    );
   });
 
   it('refuses an empty patch and invalid values', () => {
@@ -111,30 +123,32 @@ describe('readConfigPatch', () => {
     expect(() => readConfigPatch({ approvals: 'maybe' })).toThrow(
       /approvals.*sensitive \| all \| none/,
     );
-    expect(() => readConfigPatch({ advancedTools: 'yes' })).toThrow(/advancedTools.*true or false/);
   });
 });
 
 describe('applyConfigPatch', () => {
   it('keeps the advanced overrides the user wrote by hand', () => {
     const next = applyConfigPatch(
-      { approvals: 'sensitive', advancedTools: false, inputPath: 'hid', bin: '/opt/mirroir-mcp' },
+      { approvals: 'sensitive', inputPath: 'hid', bin: '/opt/mirroir-mcp' },
       { approvals: 'all' },
     );
-    expect(next).toEqual({
-      approvals: 'all',
-      advancedTools: false,
-      inputPath: 'hid',
-      bin: '/opt/mirroir-mcp',
-    });
+    expect(next).toEqual({ approvals: 'all', inputPath: 'hid', bin: '/opt/mirroir-mcp' });
+  });
+
+  it('drops the removed key a profile still carries', () => {
+    const next = applyConfigPatch(
+      { approvals: 'sensitive', advancedTools: false, inputPath: 'hid' },
+      { approvals: 'all' },
+    );
+    expect(next).toEqual({ approvals: 'all', inputPath: 'hid' });
   });
 
   it('does not invent a key the patch omits', () => {
-    expect(applyConfigPatch({}, { advancedTools: true })).toEqual({ advancedTools: true });
+    expect(applyConfigPatch({}, { approvals: 'sensitive' })).toEqual({ approvals: 'sensitive' });
   });
 
   it('yields the current config when the user changes nothing', () => {
-    const current = { approvals: 'sensitive', advancedTools: false };
+    const current = { approvals: 'sensitive' };
     expect(applyConfigPatch(current, readConfigPatch({ approvals: 'sensitive' }))).toEqual(current);
   });
 });
