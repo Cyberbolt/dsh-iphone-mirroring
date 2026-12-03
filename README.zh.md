@@ -4,6 +4,8 @@
 
 [English](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/README.md) · **简体中文**
 
+[![npm](https://img.shields.io/npm/v/dsh-iphone-mirroring)](https://www.npmjs.com/package/dsh-iphone-mirroring)
+[![stars](https://img.shields.io/github/stars/Cyberbolt/dsh-iphone-mirroring?logo=github&label=stars)](https://github.com/Cyberbolt/dsh-iphone-mirroring)
 [![DSH 0.2.2-rc.5+](https://img.shields.io/badge/DSH-0.2.2--rc.5%2B-blue)](#安装)
 [![Apple Silicon](https://img.shields.io/badge/platform-Apple%20Silicon-lightgrey)](#安装)
 [![license MIT](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/LICENSE)
@@ -31,6 +33,9 @@ macOS 权限）→ 指挥 DSH 操作 iPhone。
 ```sh
 dsh plugin add dsh-iphone-mirroring --profile <profile>
 ```
+
+这个包发布在 npm 上：[dsh-iphone-mirroring](https://www.npmjs.com/package/dsh-iphone-mirroring)，
+上面两种方式都是从 npm 仓库安装的。
 
 <details>
 <summary>从本地仓库或 tarball 安装</summary>

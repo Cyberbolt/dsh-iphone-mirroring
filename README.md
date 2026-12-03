@@ -4,6 +4,8 @@
 
 **English** · [简体中文](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/README.zh.md)
 
+[![npm](https://img.shields.io/npm/v/dsh-iphone-mirroring)](https://www.npmjs.com/package/dsh-iphone-mirroring)
+[![stars](https://img.shields.io/github/stars/Cyberbolt/dsh-iphone-mirroring?logo=github&label=stars)](https://github.com/Cyberbolt/dsh-iphone-mirroring)
 [![DSH 0.2.2-rc.5+](https://img.shields.io/badge/DSH-0.2.2--rc.5%2B-blue)](#install)
 [![Apple Silicon](https://img.shields.io/badge/platform-Apple%20Silicon-lightgrey)](#install)
 [![license MIT](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/LICENSE)
@@ -33,6 +35,9 @@ From the command line:
 ```sh
 dsh plugin add dsh-iphone-mirroring --profile <profile>
 ```
+
+The package is published on [npm](https://www.npmjs.com/package/dsh-iphone-mirroring); both routes
+install it from the npm registry.
 
 <details>
 <summary>Install from a checkout or a tarball</summary>
