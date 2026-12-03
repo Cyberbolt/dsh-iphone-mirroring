@@ -53,35 +53,7 @@ engine child process exits too.
 
 ## What you can ask for
 
-- "Order my usual at the coffee shop, pickup at 9."
-- "The parcel says delivered — check the photo the courier left at the door."
-- "Book the 07:00 train tomorrow, second class, window seat."
-- "Find yesterday's beach photo and send it to Sam."
-- "Turn on Do Not Disturb until 6, then tell me what I missed."
-
-## A session, start to finish
-
-```text
-You: where is my 9:00 order?
-
-iphone_launch(app: "Coffee")
-  <surface>
-  Screen: 14 elements; new: Menu, Orders, Cart.
-  Visible: Menu · Orders · Cart · …
-  </surface>
-
-iphone_tap(text: "Orders")
-  <surface>
-  Screen: 9 elements; new: Preparing, Ready for pickup; gone: Menu, Cart.
-  Visible: Orders · Preparing · Ready for pickup · …
-  </surface>
-
-iphone_screenshot()
-  → PNG attachment the model can look at
-```
-
-The `Visible` line is trimmed here; the reply carries it whole. That is the shape: act once, read what
-changed, decide — no separate screen read after every tap.
+- "Open WeChat on the iPhone and send Xiaoming a 50-word reflection."
 
 ## Tools
 
@@ -111,8 +83,8 @@ across calls), `iphone_hold` (keys and mouse drags, held), `iphone_record`, `iph
 
 </details>
 
-The plugin also ships an `iphone-mirroring` skill: it teaches the model the working loop — look first,
-act once, read the surface, match the language the screen shows — and that this phone is real.
+The plugin also ships an `iphone-mirroring` skill: it teaches the model to read the screen first, make
+one move at a time, read what changed, and follow the language the screen shows.
 
 ## Configure
 
@@ -240,10 +212,6 @@ Paste from Other Apps → Allow.
 ## Limits
 
 - Apple Silicon macOS only: iPhone Mirroring has no other host, and the engine is an arm64 build.
-- OCR accuracy, settle heuristics and keyboard-layout handling belong to the engine; this plugin cannot
-  change them.
-- The upstream exploration pipeline (`list_skills`, `generate_skill`, `classify_screen`, compiled
-  replay) is deliberately not surfaced — the DSH skill replaces it. `iphone_raw` can still call it.
 - macOS window targets are reachable only through `iphone_target` and `iphone_raw`; the curated tools
   refuse with `target-mismatch` while another target is active.
 - `iphone_clipboard` needs Handoff on both devices and overwrites the clipboard on both sides.

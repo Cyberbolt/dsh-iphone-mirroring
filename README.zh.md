@@ -50,35 +50,7 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 ## 可以这样用它
 
-- "帮我按老样子点一杯咖啡，9 点取。"
-- "快递显示已签收——看看快递员留在门口的照片。"
-- "订明天 07:00 的火车，二等座，靠窗。"
-- "把昨天的海边照片找出来发给 Sam。"
-- "把免打扰开到 6 点，然后告诉我这段时间错过了什么。"
-
-## 一次会话，从头到尾
-
-```text
-你：我 9 点那单到哪了？
-
-iphone_launch(app: "Coffee")
-  <surface>
-  Screen: 14 elements; new: Menu, Orders, Cart.
-  Visible: Menu · Orders · Cart · …
-  </surface>
-
-iphone_tap(text: "Orders")
-  <surface>
-  Screen: 9 elements; new: Preparing, Ready for pickup; gone: Menu, Cart.
-  Visible: Orders · Preparing · Ready for pickup · …
-  </surface>
-
-iphone_screenshot()
-  → 模型能看的 PNG 附件
-```
-
-`Visible` 这一行在这里是截断的，实际回复会给全。形态就是：动一次，读变化，再决定——不用每点一下都单独
-再读一次屏。
+- "打开 iPhone 上的微信，给小明发送一段 50 字的心得体会。"
 
 ## 工具
 
@@ -108,27 +80,26 @@ iphone_screenshot()
 
 </details>
 
-插件还带一个 `iphone-mirroring` 技能：教模型那套工作循环——先看、只动一次、读 surface、跟着屏幕上的
-语言走——以及这台手机是真的。
+插件自带 `iphone-mirroring` 技能，它会教模型：先读屏、一次只做一个动作、读屏幕的变化、以屏幕上的语言为准。
 
 ## 配置
 
 这一行按默认配置插入。在你的 profile 的 `cordis.patch.yml` 里按同一个 `id` 覆盖任意键：
 
-| 键               | 默认值      | 含义                                               |
-| ---------------- | ----------- | -------------------------------------------------- |
-| `bin`            | —           | 你自己的引擎（路径或命令名），优先于随包内置的那份 |
-| `language`       | `en`        | 工具描述语言：`en` / `zh`（注册时选一次）          |
-| `surface`        | `delta`     | 读屏回传方式：`delta` / `after` / `none`           |
-| `screenChars`    | `800`       | 可见文字行的字数上限                               |
-| `deltaMax`       | `8`         | 新增/消失条目的条数上限                            |
-| `approvals`      | `sensitive` | `sensitive` / `all` / `none`                       |
-| `advancedTools`  | `false`     | 加上那九个高级工具                                 |
-| `pasteConsent`   | `auto`      | 是否自动应答 iOS 的「允许粘贴」：`auto` / `off`    |
+| 键               | 默认值      | 含义                                                |
+| ---------------- | ----------- | --------------------------------------------------- |
+| `bin`            | —           | 你自己的引擎（路径或命令名），优先于随包内置的那份  |
+| `language`       | `en`        | 工具描述语言：`en` / `zh`（注册时选一次）           |
+| `surface`        | `delta`     | 读屏回传方式：`delta` / `after` / `none`            |
+| `screenChars`    | `800`       | 可见文字行的字数上限                                |
+| `deltaMax`       | `8`         | 新增/消失条目的条数上限                             |
+| `approvals`      | `sensitive` | `sensitive` / `all` / `none`                        |
+| `advancedTools`  | `false`     | 加上那九个高级工具                                  |
+| `pasteConsent`   | `auto`      | 是否自动应答 iOS 的「允许粘贴」：`auto` / `off`     |
 | `inputPath`      | `auto`      | 输入怎么送到手机：`auto` / `window` / `hid`（见下） |
-| `timeoutMs`      | `120000`    | 单次引擎调用                                       |
-| `startTimeoutMs` | `20000`     | 握手                                               |
-| `maxRestarts`    | `3`         | 每分钟重启次数上限，超过就放弃                     |
+| `timeoutMs`      | `120000`    | 单次引擎调用                                        |
+| `startTimeoutMs` | `20000`     | 握手                                                |
+| `maxRestarts`    | `3`         | 每分钟重启次数上限，超过就放弃                      |
 
 `inputPath` 是唯一有可见代价的配置。引擎有两条送输入的路：一条是按私有窗口服务器记录，把事件投给
 iPhone 镜像的窗口——你的前台应用不动、鼠标也不动；另一条走 HID，每个 macOS 都保证能送到，代价是这次调用
@@ -223,9 +194,6 @@ iPhone 镜像的窗口——你的前台应用不动、鼠标也不动；另一�
 ## 已知限制
 
 - 只支持 Apple Silicon macOS：iPhone 镜像没有别的主机，引擎也是 arm64 构建。
-- OCR 精度、settle 启发式和键盘布局处理属于引擎，这个插件改不了。
-- 上游的探索式流水线（`list_skills`、`generate_skill`、`classify_screen`、编译回放）是刻意不暴露的——
-  由 DSH 技能替代。`iphone_raw` 仍然调得到。
 - macOS 窗口目标只能通过 `iphone_target` 和 `iphone_raw` 触及；有别的目标在前台时，精选工具会以
   `target-mismatch` 拒绝。
 - `iphone_clipboard` 需要两台设备都开接力，并且会覆盖两边的剪贴板。
