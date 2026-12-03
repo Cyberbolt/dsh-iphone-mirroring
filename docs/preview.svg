@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="300" viewBox="0 0 640 300" role="img">
+  <title>A phone mirrored on the Mac, a tap ring on a row, and the plugin card with health checks</title>
+  <defs>
+    <linearGradient id="screen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8b929c" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#8b929c" stop-opacity="0.03"/>
+    </linearGradient>
+  </defs>
+
+  <!-- phone -->
+  <rect x="60" y="52" width="152" height="196" rx="26" fill="none" stroke="#8b929c" stroke-width="3"/>
+  <rect x="74" y="66" width="124" height="168" rx="13" fill="url(#screen)"/>
+  <rect x="150" y="74" width="30" height="7" rx="3.5" fill="#8b929c" opacity="0.5"/>
+
+  <!-- rows, one of them the tap target -->
+  <rect x="88" y="98" width="72" height="11" rx="5.5" fill="#8b929c" opacity="0.45"/>
+  <rect x="88" y="124" width="52" height="11" rx="5.5" fill="#8b929c" opacity="0.45"/>
+  <rect x="88" y="150" width="64" height="11" rx="5.5" fill="#4f7df3" opacity="0.85"/>
+  <rect x="88" y="176" width="44" height="11" rx="5.5" fill="#8b929c" opacity="0.45"/>
+  <rect x="88" y="202" width="58" height="11" rx="5.5" fill="#8b929c" opacity="0.45"/>
+
+  <!-- tap ring -->
+  <circle cx="120" cy="155" r="26" fill="none" stroke="#4f7df3" stroke-width="2.5" opacity="0.75"/>
+  <circle cx="120" cy="155" r="28" fill="none" stroke="#4f7df3" stroke-width="1" opacity="0.35"/>
+  <circle cx="120" cy="155" r="6" fill="#4f7df3"/>
+
+  <!-- transfer arrow -->
+  <path d="M232 150h62" stroke="#8b929c" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+  <path d="M286 141l11 9-11 9" fill="none" stroke="#8b929c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
+
+  <!-- plugin card -->
+  <rect x="320" y="60" width="262" height="184" rx="16" fill="#8b929c" fill-opacity="0.07" stroke="#8b929c" stroke-width="2" stroke-opacity="0.5"/>
+
+  <!-- checklist rows -->
+  <circle cx="346" cy="94" r="7" fill="#34a853"/>
+  <rect x="364" y="88" width="150" height="11" rx="5.5" fill="#8b929c" opacity="0.5"/>
+  <circle cx="346" cy="126" r="7" fill="#34a853"/>
+  <rect x="364" y="120" width="118" height="11" rx="5.5" fill="#8b929c" opacity="0.5"/>
+  <circle cx="346" cy="158" r="7" fill="#f2a33a"/>
+  <rect x="364" y="152" width="132" height="11" rx="5.5" fill="#8b929c" opacity="0.5"/>
+
+  <!-- buttons -->
+  <rect x="344" y="190" width="96" height="30" rx="8" fill="none" stroke="#4f7df3" stroke-width="2"/>
+  <rect x="356" y="202" width="72" height="7" rx="3.5" fill="#4f7df3" opacity="0.8"/>
+  <rect x="456" y="190" width="96" height="30" rx="8" fill="#4f7df3" fill-opacity="0.18" stroke="#4f7df3" stroke-width="2" stroke-opacity="0.6"/>
+  <rect x="468" y="202" width="72" height="7" rx="3.5" fill="#4f7df3" opacity="0.6"/>
+
+  <!-- changed-on-screen chips -->
+  <rect x="92" y="238" width="30" height="14" rx="7" fill="#34a853" fill-opacity="0.25"/>
+  <rect x="130" y="238" width="44" height="14" rx="7" fill="#8b929c" fill-opacity="0.22"/>
+  <rect x="182" y="238" width="26" height="14" rx="7" fill="#f2a33a" fill-opacity="0.28"/>
+</svg>

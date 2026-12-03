@@ -1,0 +1,179 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { paramsToSchema } from './params.js';
+import { ALL_SPECS, upstreamFor, upstreamNamesOf, type ToolSpec } from './specs.js';
+
+interface Baseline {
+  readonly server: { readonly version: string | null };
+  readonly tools: readonly {
+    readonly name: string;
+    readonly parameters: readonly string[];
+    readonly required: readonly string[];
+  }[];
+}
+
+const baseline = JSON.parse(
+  readFileSync(new URL('../../docs/upstream-tools.json', import.meta.url), 'utf8'),
+) as Baseline;
+
+const byName = new Map(baseline.tools.map((tool) => [tool.name, tool]));
+
+/** One fixture per call shape a spec supports, used to check argument drift. */
+const SAMPLES: Record<string, readonly Record<string, unknown>[]> = {
+  iphone_status: [{}, { deep: true }, { orientation: true }],
+  iphone_screen: [
+    {},
+    { query: 'x', image: true, scroll: true, max_scrolls: 3, text_only: true },
+    { scroll: true, at: [100, 400] },
+    { settle_ms: 0 },
+  ],
+  iphone_screenshot: [{}, { region: [0, 0, 10, 10], scale: 0.5, settle_ms: 0 }],
+  iphone_tap: [
+    { text: 'x' },
+    { text: 'x', index: 2, expect_change: true },
+    { x: 1, y: 2, image_size: [10, 20], expect: 'y', expect_timeout: 5 },
+    { x: 1, y: 2, cursor_mode: 'preserving' },
+  ],
+  iphone_type: [{ text: 'hi' }, { text: 'hi', clear: true, keyboard_layout: 'US' }],
+  iphone_key: [
+    { key: 'return' },
+    { key: 'return', modifiers: ['command'], expect: 'x', expect_timeout: 3 },
+    { key: 'escape', expect_change: true },
+  ],
+  iphone_swipe: [
+    { from_x: 1, from_y: 2, to_x: 3, to_y: 4, duration_ms: 150, expect: 'x' },
+    { from_x: 1, from_y: 2, to_x: 3, to_y: 4, expect_change: true },
+    { from_x: 1, from_y: 2, to_x: 3, to_y: 4, cursor_mode: 'preserving' },
+  ],
+  iphone_scroll_to: [
+    { label: 'x' },
+    { label: 'x', direction: 'down', max_scrolls: 2, at: [1, 2] },
+    { to_top: true, max_taps: 3 },
+  ],
+  iphone_home: [{}],
+  iphone_back: [{}],
+  iphone_launch: [{ app: 'Safari' }, { url: 'https://example.com' }],
+  iphone_app: [
+    { action: 'switcher' },
+    { action: 'spotlight' },
+    { action: 'reset', app: 'Settings' },
+    { action: 'restart', timeout: 30 },
+  ],
+  iphone_clipboard: [{}, { select_all: true, timeout: 5 }],
+  iphone_run: [{ steps: ['home'], task: 't' }],
+  iphone_gesture: [
+    { action: 'long_press', x: 1, y: 2, duration_ms: 100 },
+    { action: 'long_press', x: 1, y: 2, cursor_mode: 'preserving' },
+    { action: 'double_tap', x: 1, y: 2 },
+    { action: 'drag', from_x: 1, from_y: 2, to_x: 3, to_y: 4, duration_ms: 300 },
+    { action: 'drag', from_x: 1, from_y: 2, to_x: 3, to_y: 4, cursor_mode: 'preserving' },
+    { action: 'pinch', x: 1, y: 2, scale: 1.5 },
+    { action: 'rotate', x: 1, y: 2, degrees: 45 },
+    { action: 'shake' },
+  ],
+  iphone_touch: [
+    { action: 'begin', x: 1, y: 2 },
+    { action: 'move', x: 3, y: 4, duration_ms: 200 },
+    { action: 'end' },
+  ],
+  iphone_hold: [
+    { keys: ['w'], duration_ms: 200 },
+    { keys: ['w'], drag: { from_x: 1, from_y: 2, to_x: 3, to_y: 4, button: 'right' } },
+  ],
+  iphone_record: [{ action: 'start', output_path: '/tmp/a.mov' }, { action: 'stop' }],
+  iphone_measure: [
+    { action: 'tap:Settings', until: 'Wi-Fi' },
+    { action: 'tap:Settings', until: 'Wi-Fi', max_seconds: 2, name: 'open-settings' },
+  ],
+  iphone_target: [{ action: 'list' }, { action: 'switch', target: 'iphone' }],
+  iphone_notes: [{}, { topic: 'Clock' }, { topic: 'Clock', note: 'one line', replaces: 'old' }],
+  iphone_listen: [{}, { seconds: 5, language: 'fr-CA' }],
+  iphone_network: [{ mode: 'wifi_off' }],
+};
+
+function describeSpec(spec: ToolSpec): string {
+  return `${spec.name} → ${upstreamNamesOf(spec).join(' | ')}`;
+}
+
+describe('tool surface', () => {
+  it('keeps the default surface small and the naming uniform', () => {
+    expect(ALL_SPECS).toHaveLength(24);
+    for (const spec of ALL_SPECS) {
+      expect(spec.name).toMatch(/^iphone_[a-z0-9_]+$/);
+      expect(describeSpec(spec)).not.toContain('undefined');
+    }
+    const names = ALL_SPECS.map((spec) => spec.name);
+    expect(new Set(names).size).toBe(names.length);
+  });
+
+  it('carries short, non-empty English prose for every tool', () => {
+    for (const spec of ALL_SPECS) {
+      // Model-facing prose is English only: a Chinese copy would be a second
+      // source of truth for the same behaviour, and no reader beyond the model.
+      expect(spec.description.length, spec.name).toBeGreaterThan(12);
+      expect(spec.description.length, spec.name).toBeLessThan(400);
+      expect(spec.description, spec.name).not.toMatch(/[\u3400-\u9fff]/);
+      for (const [key, param] of Object.entries(spec.params)) {
+        expect(param.description, `${spec.name}.${key}`).not.toBe('');
+      }
+    }
+  });
+
+  it('stays inside the schema budget the plugin exists for', () => {
+    const payload = (specs: readonly ToolSpec[]): number =>
+      specs.reduce(
+        (total, spec) =>
+          total +
+          JSON.stringify({
+            name: spec.name,
+            description: spec.description,
+            parameters: paramsToSchema(spec.params),
+          }).length,
+        0,
+      );
+    // Upstream 0.53: 45 tools, 46,018 chars (≈11.5k tokens). The surface is fixed
+    // now — every spec registers, no opt-in gate — so this budget is what keeps a
+    // few helpful sentences from quietly giving the saving back. Measured on
+    // 2026-12-03 after removing the `advancedTools` gate: 17,883 chars total
+    // (≈4.5k tokens), 12,100 of them in the everyday tools.
+    expect(payload(ALL_SPECS)).toBeLessThanOrEqual(18_200);
+  });
+});
+
+describe('upstream compatibility', () => {
+  it('loads a baseline generated from a real engine', () => {
+    expect(baseline.tools.length).toBeGreaterThan(30);
+    expect(baseline.server.version).toBeTruthy();
+  });
+
+  it('calls only upstream tools the baseline lists', () => {
+    for (const spec of ALL_SPECS) {
+      for (const name of upstreamNamesOf(spec)) {
+        expect(byName.has(name), `${spec.name} calls ${name}`).toBe(true);
+      }
+    }
+  });
+
+  it('passes only parameters the baseline lists', () => {
+    for (const spec of ALL_SPECS) {
+      const fixtures = SAMPLES[spec.name];
+      if (fixtures === undefined) continue;
+      for (const fixture of fixtures) {
+        const upstream = upstreamFor(spec, fixture);
+        const tool = byName.get(upstream);
+        expect(tool, `${spec.name} → ${upstream}`).toBeDefined();
+        const allowed = new Set(tool?.parameters ?? []);
+        for (const key of Object.keys(spec.build(fixture))) {
+          expect(allowed.has(key), `${spec.name} sends \`${key}\` to ${upstream}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('samples every tool that has a fixed upstream', () => {
+    for (const spec of ALL_SPECS) {
+      if (spec.name === 'iphone_raw') continue;
+      expect(SAMPLES[spec.name], `${spec.name} needs a sample`).toBeDefined();
+    }
+  });
+});

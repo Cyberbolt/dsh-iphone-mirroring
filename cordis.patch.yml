@@ -1,0 +1,24 @@
+# Bundle patch for dsh-iphone-mirroring.
+#
+# One Host row registers the iphone_* tools, the approval guard, the
+# `iphone-mirroring` skill and the panel route.
+#
+# Only the setting a user owns is written out here: the plugin page edits it,
+# and the host's configuration editor persists it into the profile's own
+# cordis.patch.yml. Everything else (`bin`, `surface`, `screenChars`, `deltaMax`,
+# `pasteConsent`, `inputPath`, `timeoutMs`, `startTimeoutMs`, `maxRestarts`) is an
+# advanced override: it defaults in code, and setting it under the same `id` in
+# the profile patch still overrides that default.
+#
+# All 24 iphone_* tools register on every activation. The `advancedTools` key
+# that used to gate nine of them was removed in 0.7.0: a profile that still
+# carries it logs one line and drops it on the next save from the plugin page.
+#
+# `bin` is the escape hatch with no default: the plugin runs the engine it ships
+# in vendor/ and only looks elsewhere when `bin`, MIRROIR_BIN or DSH_MIRROIR_BIN
+# names another one.
+- insert:
+    - id: iphone-mirroring
+      name: 'dsh-iphone-mirroring'
+      config:
+        approvals: sensitive # ask before risky actions: sensitive | all | none

@@ -1,0 +1,105 @@
+{
+  "name": "dsh-iphone-mirroring",
+  "version": "0.7.0",
+  "description": "Drive a real iPhone from DeepSeek Harness through macOS iPhone Mirroring: DSH-native iphone_* tools, approvals for risky actions, screenshots as attachments, a domain skill and a health panel. Apple Silicon Macs only.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Cyberbolt",
+  "icon": "icon.svg",
+  "homepage": "https://github.com/Cyberbolt/dsh-iphone-mirroring#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Cyberbolt/dsh-iphone-mirroring.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Cyberbolt/dsh-iphone-mirroring/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "cordis",
+    "iphone",
+    "iphone-mirroring",
+    "mirroir",
+    "automation"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=24",
+    "dsh": "^0.2.2-rc.5"
+  },
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "arm64"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./client": "./client/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "client",
+    "locale",
+    "vendor",
+    "engine.pin.json",
+    "cordis.patch.yml",
+    "icon.svg",
+    "docs",
+    "README.md",
+    "README.zh.md",
+    "THIRD_PARTY_NOTICES.md",
+    "THIRD_PARTY_NOTICES.zh.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-plugin-manager"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "vendor:engine": "node scripts/vendor-engine.mjs",
+    "check:engine": "node scripts/vendor-engine.mjs --verify",
+    "check:package": "node scripts/check-package.mjs",
+    "check:upstream": "node scripts/sync-upstream.mjs --check",
+    "sync:upstream": "node scripts/sync-upstream.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test && pnpm check:package",
+    "check:publish": "pnpm check && node scripts/check-package.mjs --require-vendor",
+    "prepack": "pnpm build && node scripts/vendor-engine.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.1",
+    "@types/node": "24.10.0",
+    "eslint": "9.39.1",
+    "prettier": "3.6.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.46.4",
+    "vitest": "4.0.8"
+  }
+}

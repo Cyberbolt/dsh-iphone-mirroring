@@ -1,0 +1,82 @@
+# Contributing
+
+The plugin is three layers over one child process; [architecture.md](architecture.md) is the reading
+guide for the design. This page is the working setup: what to run, where things live, and the two
+workflows that need a version bumped in more than one place.
+
+## Setup
+
+Node.js 24 and pnpm. Nothing else is installed at runtime — the plugin ships with zero dependencies, so
+a linked checkout needs no `node_modules` to activate.
+
+```sh
+pnpm install
+pnpm vendor:engine   # downloads the pinned engine into vendor/ and verifies it
+```
+
+`vendor:engine` needs the network the first time. A checkout that never ran it still works: the plugin
+falls back to `~/.local/bin/mirroir-mcp` or `PATH`, and `check:package` only notes the missing copy.
+
+## Checks
+
+| Command               | What it covers                                                                    |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `pnpm check`          | build, typecheck, lint, unit tests, then the package shape in `check-package.mjs` |
+| `pnpm check:publish`  | `check` with the engine required; a tarball without `vendor/` is not publishable  |
+| `pnpm check:engine`   | re-verifies `vendor/` against `engine.pin.json`, offline                          |
+| `pnpm check:upstream` | re-probes the installed engine against `docs/upstream-tools.json`                 |
+| `pnpm e2e`            | read-only calls against the real engine (the phone must be mirroring)             |
+| `pnpm format:check`   | prettier over everything not in `.prettierignore`                                 |
+
+`check-package.mjs` is the file that enforces the shape of what we publish: manifest fields, the file
+list, locale parity between `en.json` and `zh.json`, the detail document each locale names, the
+icon, the bundle patch, the vendored engine, and the phrases this README has to keep (a tool name, the
+engine, the patch file, Apple Silicon). When it fails, the message names the file it read.
+
+## Layout
+
+| Path          | What lives there                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `src/engine/` | the child process: binary lookup, NDJSON JSON-RPC, restarts, result and error shapes                          |
+| `src/tools/`  | the tool specs, the curated surface, read-back and the target guard                                           |
+| `src/plugin/` | activation, config resolution and the settings write, approvals, the skill manual, the panel route and doctor |
+| `client/`     | the browser bundle for the plugin card                                                                        |
+| `locale/`     | `en.json` and `zh.json`; the two files must keep exactly the same keys                                        |
+| `docs/`       | architecture and this page, each with a Chinese copy under `docs/zh/`                                         |
+| `scripts/`    | vendoring, upstream sync, the package check, and the live e2e run                                             |
+
+## The engine pin
+
+`mirroir-mcp` is redistributed, not developed here. Three files have to agree:
+
+- `engine.pin.json` — release tag, tarball URL, tarball digest, the member to extract, the binary's
+  digest and size, and the Apache-2.0 text.
+- `vendor/engine.json` — written by `vendor:engine`, read by the panel to show which engine is in use.
+- `THIRD_PARTY_NOTICES.md` — the redistributed version and binary digest, for both the plugin notes and
+  the Apache-2.0 text.
+
+To move the engine: bump the pin, run `pnpm vendor:engine`, run `pnpm sync:upstream` so
+`docs/upstream-tools.json` matches the new tool catalogue, then `pnpm check:publish`. The notices, the
+README's engine badge and the `BUNDLED_VERSION` constant are the places that name the version by hand;
+a test or the weekly `upstream.yml` run catches the ones that drift.
+
+The binary itself is never committed. `.gitignore` keeps `vendor/` out of git; the publish workflow
+vendors it before packing and asserts it is in the tarball.
+
+## Publishing
+
+`publish.yml` publishes from `main` only, through an npm trusted publisher bound to this repository and
+that filename, so there is no token in the repo. It publishes when the version in `package.json` is not
+on the registry yet, and refuses anything in the `0.0.0-*` range the placeholder releases use.
+
+A release is therefore: bump `package.json`, merge to `main`, watch the workflow. A merge that does not
+bump the version finishes green without touching npm.
+
+## Docs and style
+
+- Documentation is written in English first, with a Chinese copy that keeps the same section order:
+  `README.zh.md` for the README, `docs/zh/` for the rest.
+- Tool descriptions, parameter descriptions and reply text are product surface, not documentation: the
+  model reads them on every request, so they stay short and English-only. Chinese belongs to what a person
+  reads: the `README.zh.md` and `docs/zh/` copies, `locale/`, and the panel.
+- Prettier formats everything outside `.prettierignore`; `pnpm check` is the gate before a commit.

@@ -1,0 +1,11 @@
+node_modules/
+vendor/
+.pnpm-store/
+.pnpm-state/
+dist/
+coverage/
+docs/upstream-tools.json
+pnpm-lock.yaml
+cordis.patch.yml
+AGENTS.md
+client/client.js

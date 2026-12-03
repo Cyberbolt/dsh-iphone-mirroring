@@ -5,10 +5,15 @@ name: publish
 #   workflow     publish.yml
 # so every publish must run from this file on the default branch.
 #
-# This first version exists to validate that trust and to hold the package
-# name: it publishes a tiny placeholder version (0.0.0-bootstrap.<run number>)
-# built from this repository's README. Replace the assemble/publish steps with
-# the real build pipeline once the plugin has code.
+# The job builds and verifies the package, then publishes only when the version
+# in package.json is not on the registry yet. A merge that does not bump the
+# version therefore finishes green without touching npm, and re-running a
+# workflow run is harmless.
+#
+# The native engine ships inside the package (vendor/, pinned by engine.pin.json),
+# so the job vendors and verifies it before packing and asserts it is in the
+# tarball. `pnpm vendor:engine` only downloads; nothing executes the macOS binary
+# on this Linux runner.
 on:
   push:
     branches: [main]
@@ -30,15 +35,21 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       NPM_CONFIG_REGISTRY: https://registry.npmjs.org
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+        with:
+          # The lockfile is written by the same major version.
+          version: 12
+
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+          registry-url: https://registry.npmjs.org
 
       # Trusted publishing needs npm >= 11.5.1; older CLIs silently fall back
       # to token auth and fail with E404/E401 instead of saying why.
@@ -59,41 +70,75 @@ jobs:
           echo "workflow_ref: ${{ github.workflow_ref }}"
           echo "actor:        ${{ github.actor }}"
 
-      - name: Assemble the placeholder package
-        env:
-          VERSION: 0.0.0-bootstrap.${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/pkg"
-          node -e '
-            const fs = require("node:fs");
-            const pkg = {
-              name: "dsh-iphone-mirroring",
-              version: process.env.VERSION,
-              stub: true,
-              description: "Reserved name: placeholder for a planned DeepSeek Harness iPhone Mirroring plugin",
-              repository: {
-                type: "git",
-                url: "git+https://github.com/Cyberbolt/dsh-iphone-mirroring.git",
-              },
-              homepage: "https://github.com/Cyberbolt/dsh-iphone-mirroring#readme",
-              bugs: { url: "https://github.com/Cyberbolt/dsh-iphone-mirroring/issues" },
-              license: "MIT",
-              author: "Cyberbolt",
-            };
-            fs.writeFileSync(`${process.env.RUNNER_TEMP}/pkg/package.json`, JSON.stringify(pkg, null, 2) + "\n");
-          '
-          cp README.md "$RUNNER_TEMP/pkg/README.md"
+      - name: Install
+        run: pnpm install --frozen-lockfile
 
-      # A rerun of the same workflow run reuses its run number; skipping an
-      # already-published version keeps that harmless.
-      - name: Publish with OIDC
-        env:
-          VERSION: 0.0.0-bootstrap.${{ github.run_number }}
+      # The engine ships inside the package, so it has to be in vendor/ before
+      # anything verifies or packs. The script downloads the pinned release and
+      # checks it against engine.pin.json and the release's SHA256SUMS.
+      - name: Vendor the bundled engine
+        run: pnpm vendor:engine
+
+      # Build, typecheck, lint, unit tests and the package-shape checks, with the
+      # engine required (a package without it is not publishable).
+      - name: Verify
+        run: pnpm check:publish
+
+      - name: Assert the tarball carries the engine
+        run: |
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const [pack] = JSON.parse(
+              execFileSync("npm", ["pack", "--dry-run", "--json"], { encoding: "utf8" }),
+            );
+            const names = new Set(pack.files.map((entry) => entry.path));
+            const required = [
+              "vendor/mirroir-mcp",
+              "vendor/engine.json",
+              "vendor/LICENSE.mirroir-mcp",
+              "engine.pin.json",
+            ];
+            const missing = required.filter((name) => !names.has(name));
+            if (missing.length > 0) {
+              console.error(`the tarball is missing: ${missing.join(", ")}`);
+              process.exit(1);
+            }
+            const megabytes = (pack.unpackedSize / 1e6).toFixed(1);
+            console.log(`${names.size} files, ${megabytes} MB unpacked, engine included`);
+          '
+
+      - name: Decide whether this version still needs publishing
+        id: version
         run: |
           set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          case "$VERSION" in
+            0.0.0-*)
+              echo "::error::Refusing to publish the placeholder version $VERSION."
+              exit 1
+              ;;
+          esac
           if npm view "dsh-iphone-mirroring@$VERSION" version >/dev/null 2>&1; then
             echo "$VERSION is already on the registry; nothing to publish"
-            exit 0
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
-          npm publish "$RUNNER_TEMP/pkg" --tag latest --access public --provenance
+
+      # Prepublish runs `prepack` (pnpm build) again, so the tarball always
+      # matches the tagged source even if the earlier build step is skipped.
+      - name: Publish with OIDC
+        if: steps.version.outputs.publish == 'true'
+        run: npm publish --tag latest --access public --provenance
+
+      - name: Summary
+        run: |
+          {
+            echo "### dsh-iphone-mirroring ${{ steps.version.outputs.version }}"
+            if [ "${{ steps.version.outputs.publish }}" = "true" ]; then
+              echo "Published to npm with provenance."
+            else
+              echo "Already on the registry; no publish needed."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
