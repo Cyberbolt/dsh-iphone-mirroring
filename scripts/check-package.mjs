@@ -270,7 +270,7 @@ for (const file of [
 for (const phrase of [
   'iphone_tap',
   'mirroir-mcp',
-  'cordis.patch.yml',
+  'one client',
   'bundled',
   'vendor/',
   'Apple Silicon',

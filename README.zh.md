@@ -85,59 +85,43 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 ## 配置
 
-| 设置        | 默认值      | 含义                                                                                                                     |
-| ----------- | ----------- | ------------------------------------------------------------------------------------------------------------------------ |
+| 设置        | 默认值      | 含义                                                                                             |
+| ----------- | ----------- | ------------------------------------------------------------------------------------------------ |
 | `approvals` | `sensitive` | `sensitive`：只问有风险的动作；`all`：所有会改动手机的调用都问，包括点击、输入；`none`：从不询问 |
 
 ## 工作方式
 
-- 内置引擎是 `mirroir-mcp`（Swift，Apache-2.0）：ScreenCaptureKit 取帧、Vision 做 OCR、无障碍树与
-  CGEvent 负责输入。它以未修改的形式躺在 `vendor/`，版本与摘要固定在 `engine.pin.json`，所以装一次就
-  够；显式配置的 `bin` 仍然优先，而配错的路径会明确报错，不会悄悄退回内置副本。
-- 一个惰性子进程 + 串行队列（手机只有一个焦点）；取消时让子进程作废，而不是重放一个只发了一半的动作；
-  重启带退避。
-- 零运行时依赖。读屏回传算法、审批闸门和面板的信任边界在
-  [docs/zh/architecture.md](docs/zh/architecture.md)。
+一次调用大致是这样：
+
+```text
+你的要求 → 调用 iphone_* 工具 → 校验参数 → 排队
+         → 引擎取帧并识别 → 返回时带上屏幕的变化
+```
 
 ## 排障
 
 <details>
 <summary>卡片报某个 macOS 权限缺失</summary>
 
-两个权限都属于 **DeepSeek Harness**，不属于引擎二进制：macOS 把它们记在启动引擎的那个 App 上。去「系统
-设置 → 隐私与安全性」授权，重启 DeepSeek Harness，再跑一次健康检查——授权给旧副本的权限不会跟着新副本
-走。
+两个权限都属于 **DeepSeek Harness**：进入「系统设置 → 隐私与安全性」授权，重启 DeepSeek Harness，
+再跑一次健康检查。
 
 </details>
 
 <details>
 <summary>面板说有另一个客户端在操作同一台手机</summary>
 
-`mirroir` MCP 那一行和本插件都会拉起引擎，两个客户端操作同一台手机会互相抢焦点。只留一个写入者：把另一
-个引擎关掉（`cordis.patch.yml` 里的 `mirroir` 行，或者另一个 MCP 客户端），再重试。
+该插件同时只允许一个客户端操作 iPhone 镜像，请关闭另外的客户端。
 
 </details>
 
-<details>
-<summary>提示 "bundled engine: missing"</summary>
-
-引擎本该随插件一起装上，所以装好的副本丢了就重装或更新插件来恢复；源码仓库里则由 `pnpm vendor:engine`
-生成。两种情况下都可以把 `bin` 指向你自己的 `mirroir-mcp`，引擎的固定版本与回退路径见
-[docs/zh/contributing.md](docs/zh/contributing.md)。二进制是刻意不进仓库的。
-
-</details>
-
-还是没解决？带上插件卡片里的健康检查输出，开一个
-[issue](https://github.com/Cyberbolt/dsh-iphone-mirroring/issues)。
+如有其他问题，可以开启 [issue](https://github.com/Cyberbolt/dsh-iphone-mirroring/issues)。
 
 ## 已知限制
 
-- 只支持 Apple Silicon macOS：iPhone 镜像没有别的主机，引擎也是 arm64 构建。
-- macOS 窗口目标只能通过 `iphone_target` 和 `iphone_raw` 触及；有别的目标在前台时，精选工具会以
-  `target-mismatch` 拒绝。
-- `iphone_clipboard` 需要两台设备都开接力，并且会覆盖两边的剪贴板。
-- 手机在用或 Mac 锁屏时镜像会暂停；回复会说明，模型被告知等你，而不是重试。把手机放下（或锁屏）后，下一次
-  调用会恢复。
+- 只支持 Apple Silicon macOS，不支持 Intel Mac。
+- `iphone_clipboard` 需要两台设备都开启接力，并且会覆盖两边的剪贴板。
+- Mac 锁屏或用户操作手机时，iPhone 镜像会暂停，此时会影响插件正常工作。
 
 ## 文档
 

@@ -93,58 +93,38 @@ The plugin also ships an `iphone-mirroring` skill.
 
 ## How it works
 
-- The bundled engine is `mirroir-mcp` (Swift, Apache-2.0): ScreenCaptureKit for the frame, Vision for
-  OCR, the accessibility tree and CGEvent for input. It ships unmodified in `vendor/`, pinned by
-  version and digest in `engine.pin.json`, so one install is enough; an explicit `bin` still wins, and
-  a broken path fails loudly instead of silently falling back.
-- One lazy child process behind a serialized queue (the phone has one focus), cancellation that poisons
-  the child rather than replaying a half-sent action, and restarts with backoff.
-- Zero runtime dependencies. The read-back algorithm, the approval gate and the panel's trust boundary
-  are in [docs/architecture.md](docs/architecture.md).
+A call goes roughly like this:
+
+```text
+your request → calling an iphone_* tool → arguments checked → queue
+             → the engine captures a frame and reads it → reply carries the screen change
+```
 
 ## Troubleshooting
 
 <details>
 <summary>The card reports a missing macOS permission</summary>
 
-Both permissions belong to **DeepSeek Harness**, not to the engine binary: macOS attributes them to the
-app that spawns the engine. Grant them in System Settings → Privacy & Security, restart DeepSeek
-Harness, then run the health checks again — a grant made to an earlier copy of the app does not follow
-the new one.
+Both permissions belong to **DeepSeek Harness**: grant them in System Settings → Privacy & Security,
+restart DeepSeek Harness, then run the health checks again.
 
 </details>
 
 <details>
 <summary>The panel says another client is driving the phone</summary>
 
-The `mirroir` MCP row and this plugin both spawn an engine, and two clients on one phone fight over
-focus. Keep one writer: turn the other engine off — the `mirroir` row in `cordis.patch.yml`, or the
-other MCP client — and retry.
+The plugin lets only one client drive iPhone Mirroring at a time; close the other client.
 
 </details>
 
-<details>
-<summary>"bundled engine: missing"</summary>
-
-The engine ships inside the plugin, so an installed copy that lost it is restored by reinstalling or
-updating the plugin. A source checkout builds the copy with `pnpm vendor:engine`; either way `bin` can
-point at your own `mirroir-mcp`, and [docs/contributing.md](docs/contributing.md) has the pin and the
-fallbacks. The binary is deliberately not committed.
-
-</details>
-
-Still stuck? Open [an issue](https://github.com/Cyberbolt/dsh-iphone-mirroring/issues) with the
-health-check output from the plugin card.
+For anything else, open [an issue](https://github.com/Cyberbolt/dsh-iphone-mirroring/issues).
 
 ## Limits
 
-- Apple Silicon macOS only: iPhone Mirroring has no other host, and the engine is an arm64 build.
-- macOS window targets are reachable only through `iphone_target` and `iphone_raw`; the curated tools
-  refuse with `target-mismatch` while another target is active.
+- Apple Silicon macOS only: no Intel Mac.
 - `iphone_clipboard` needs Handoff on both devices and overwrites the clipboard on both sides.
-- iPhone Mirroring pauses while the phone is in use or the Mac is locked; the reply says so and the
-  model is told to wait for you instead of retrying. Leave the phone idle (or lock it) and the next
-  call resumes.
+- iPhone Mirroring pauses while the Mac is locked or the phone is in use, which stops the plugin from
+  working at that point.
 
 ## Documentation
 
