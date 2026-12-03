@@ -29,7 +29,7 @@ falls back to `~/.local/bin/mirroir-mcp` or `PATH`, and `check:package` only not
 | `pnpm format:check`   | prettier over everything not in `.prettierignore`                                 |
 
 `check-package.mjs` is the file that enforces the shape of what we publish: manifest fields, the file
-list, locale parity between `en.json` and `zh.json`, the detail documents and their single image, the
+list, locale parity between `en.json` and `zh.json`, the detail document each locale names, the
 icon, the bundle patch, the vendored engine, and the phrases this README has to keep (a tool name, the
 engine, the patch file, Apple Silicon). When it fails, the message names the file it read.
 

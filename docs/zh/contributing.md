@@ -28,7 +28,7 @@ pnpm vendor:engine   # 下载固定版本的引擎到 vendor/ 并校验
 | `pnpm format:check`   | 对 `.prettierignore` 之外的所有文件跑 prettier                        |
 
 `check-package.mjs` 是管发布形态的那个脚本：manifest 字段、文件清单、`en.json` 与 `zh.json` 的键一致、
-详情文档及其唯一一张图、图标、bundle patch、内置引擎，以及 README 必须保留的几个短语（某个工具名、引擎
+每个 locale 指定的详情文档、图标、bundle patch、内置引擎，以及 README 必须保留的几个短语（某个工具名、引擎
 名、patch 文件、Apple Silicon）。它失败时会直接说出读的是哪个文件。
 
 ## 目录

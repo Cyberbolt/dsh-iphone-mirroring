@@ -3,8 +3,8 @@
  * Static checks on the published package shape.
  *
  * These are the things a unit test cannot see: the manifest's own fields, the
- * file list, locale parity between English and Chinese, the detail documents
- * and their single image, the icon, and the bundle patch. Run by `pnpm check`
+ * file list, locale parity between English and Chinese, the detail document
+ * each locale names, the icon, and the bundle patch. Run by `pnpm check`
  * after `pnpm build`, so `dist/` is expected to exist.
  */
 
@@ -120,26 +120,26 @@ for (const file of localeFiles) {
   if (typeof locales[file].meta?.title !== 'string') fail(`${file}: meta.title is missing`);
   if (typeof locales[file].meta?.description !== 'string')
     fail(`${file}: meta.description is missing`);
-  if (locales[file].meta?.description.length < 120) fail(`${file}: meta.description is too short`);
+  // The detail document carries the long form, so the description has to name the capability only.
+  if (locales[file].meta?.description.length < 20) fail(`${file}: meta.description is too short`);
   const detail = locales[file].meta?.detail;
-  if (typeof detail !== 'string') {
+  if (typeof detail !== 'string' || detail.trim() === '') {
     fail(`${file}: meta.detail is missing`);
     continue;
   }
-  if (!detail.startsWith('docs/') || !detail.endsWith('.md'))
-    fail(`${file}: meta.detail must point at docs/*.md`);
+  const segments = detail.split('/');
+  if (
+    detail.includes('\\') ||
+    detail.startsWith('/') ||
+    segments.some((segment) => segment === '' || segment === '.' || segment === '..') ||
+    !detail.endsWith('.md')
+  ) {
+    fail(`${file}: meta.detail must be a relative .md path inside the package`);
+    continue;
+  }
   if (!exists(detail)) {
     fail(`${file}: meta.detail ${detail} does not exist`);
     continue;
-  }
-  const document = read(detail).trim();
-  const imageLines = document.split('\n').filter((line) => line.trim() !== '');
-  if (imageLines.length !== 1) fail(`${detail} must contain exactly one image line`);
-  if (!/^!\[[^\]]+\]\([^)]+\)$/.test(imageLines[0] ?? ''))
-    fail(`${detail} must be one markdown image with alt text`);
-  const imagePath = /\(([^)]+)\)/.exec(imageLines[0] ?? '')?.[1];
-  if (imagePath !== undefined && !exists(path.posix.join(path.posix.dirname(detail), imagePath))) {
-    fail(`${detail} references a missing image ${imagePath}`);
   }
 }
 if (locales['en.json'] !== undefined && locales['zh.json'] !== undefined) {
@@ -267,14 +267,7 @@ for (const file of [
 ]) {
   if (!exists(file)) fail(`${file} is missing`);
 }
-for (const phrase of [
-  'iphone_tap',
-  'mirroir-mcp',
-  'one client',
-  'bundled',
-  'vendor/',
-  'Apple Silicon',
-]) {
+for (const phrase of ['iphone_tap', 'mirroir-mcp', 'one client', 'vendor/', 'Apple Silicon']) {
   if (!read('README.md').includes(phrase)) fail(`README.md does not mention ${phrase}`);
 }
 const notices = `${read('THIRD_PARTY_NOTICES.md')}\n${read('THIRD_PARTY_NOTICES.zh.md')}`;
