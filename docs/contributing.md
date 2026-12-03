@@ -76,6 +76,7 @@ bump the version finishes green without touching npm.
 
 - Documentation is written in English first, with a Chinese copy that keeps the same section order:
   `README.zh.md` for the README, `docs/zh/` for the rest.
-- Tool descriptions and the skill are product surface, not documentation: they are read by the model on
-  every request, so they stay short, and `language: en | zh` picks which set registers.
+- Tool descriptions, parameter descriptions and reply text are product surface, not documentation: the
+  model reads them on every request, so they stay short and English-only. Chinese belongs to what a person
+  reads: the `README.zh.md` and `docs/zh/` copies, `locale/`, and the panel.
 - Prettier formats everything outside `.prettierignore`; `pnpm check` is the gate before a commit.

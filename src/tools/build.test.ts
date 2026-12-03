@@ -74,7 +74,6 @@ function deps(engine: Engine, overrides: Partial<ToolDeps> = {}): ToolDeps {
   return {
     engine,
     targets: new TargetGuard(),
-    language: 'en',
     surface: 'delta',
     screenChars: 400,
     deltaMax: 8,
@@ -147,12 +146,12 @@ describe('buildToolDefinitions', () => {
     }
   });
 
-  it('builds one definition with the configured language', () => {
+  it('describes every definition in English only', () => {
     const { engine } = stubEngine(() => TEXT('ok'));
-    const english = toolOf(buildToolDefinitions(deps(engine)), 'iphone_tap');
-    const chinese = toolOf(buildToolDefinitions(deps(engine, { language: 'zh' })), 'iphone_tap');
-    expect(english.description).not.toBe(chinese.description);
-    expect(chinese.description).toContain('点');
+    for (const definition of buildToolDefinitions(deps(engine, { advancedTools: true }))) {
+      expect(definition.description, definition.name).toMatch(/[A-Za-z]{3}/);
+      expect(definition.description, definition.name).not.toMatch(/[\u3400-\u9fff]/);
+    }
   });
 });
 

@@ -21,8 +21,6 @@ import {
   type Args,
 } from './args.js';
 
-export type ToolLanguage = 'en' | 'zh';
-
 /** How much of the screen the reply carries after an action. */
 export type SurfaceMode = 'none' | 'after' | 'delta';
 
@@ -48,7 +46,8 @@ export interface ToolSpec {
   /** Every upstream a dynamic spec may call; used by drift checks. */
   readonly upstreams?: readonly string[];
   readonly resolveUpstream?: (args: Args) => string;
-  readonly describe: Readonly<Record<ToolLanguage, string>>;
+  /** Model-facing prose, English only: the Chinese copy belongs in the docs. */
+  readonly description: string;
   readonly params: Readonly<Record<string, ParamNode>>;
   readonly approval: ApprovalClass;
   /** Per-action override, for one tool that does both reads and risky writes. */
@@ -198,10 +197,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'read',
     surface: 'none',
     timeoutMs: 60_000,
-    describe: {
-      en: 'Check the iPhone connection through macOS iPhone Mirroring: connected, paused, or not running. `deep: true` runs every health check (slower) when tools start failing; `orientation: true` reports portrait/landscape and the window size instead.',
-      zh: '检查 iPhone 镜像连接：已连接、已暂停或没在运行。`deep: true` 跑完整自检（较慢），适合工具开始报错时排查；`orientation: true` 改为报告横竖屏与窗口尺寸。',
-    },
+    description:
+      'Check the iPhone connection through macOS iPhone Mirroring: connected, paused, or not running. `deep: true` runs every health check (slower) when tools start failing; `orientation: true` reports portrait/landscape and the window size instead.',
     params: {
       deep: pBoolean(
         'Run the full health check. Slower, but names the failing prerequisite and its fix.',
@@ -217,10 +214,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'read',
     surface: 'none',
     timeoutMs: 90_000,
-    describe: {
-      en: 'Read the phone screen as text elements with tap points, top to bottom. Look before acting; never estimate coordinates from a screenshot. `query` keeps matching text, `image` also returns the picture. `scroll: true` walks the page for you: one screenful at a time, in reading order, without the overlap it already showed, so the reply is the article itself.',
-      zh: '把手机屏幕读成带点击坐标的文本元素，自上而下即阅读顺序。动手前先看屏，别凭截图估坐标。`query` 只留匹配文字，`image` 连图一起回。`scroll: true` 由插件替你走完这一页：一屏一屏、按阅读顺序、并且去掉重复的衔接部分，回包就是文章本身。',
-    },
+    description:
+      'Read the phone screen as text elements with tap points, top to bottom. Look before acting; never estimate coordinates from a screenshot. `query` keeps matching text, `image` also returns the picture. `scroll: true` walks the page for you: one screenful at a time, in reading order, without the overlap it already showed, so the reply is the article itself.',
     params: {
       query: pText('Only elements whose text contains this (case and accent insensitive).'),
       image: pBoolean('Also return the screenshot. Off by default to save context.'),
@@ -263,10 +258,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'read',
     surface: 'none',
     timeoutMs: 60_000,
-    describe: {
-      en: 'The phone screen as a PNG image: for layout, colors and icons that text cannot describe. `region` crops to a rectangle and `scale` below 1 spends fewer vision tokens. To tap what only the image shows, pass `image_size` to `iphone_tap`.',
-      zh: '把手机屏幕当 PNG 图片看：文字说不清的布局、颜色、图标。`region` 裁一块，`scale` 小于 1 更省视觉 token。只有图上才看得出的位置，点它时给 `iphone_tap` 传 `image_size`。',
-    },
+    description:
+      'The phone screen as a PNG image: for layout, colors and icons that text cannot describe. `region` crops to a rectangle and `scale` below 1 spends fewer vision tokens. To tap what only the image shows, pass `image_size` to `iphone_tap`.',
     params: {
       region: pNumberTuple('Crop: [x, y, width, height] in window points.'),
       scale: pNumber(
@@ -294,10 +287,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'delta',
     timeoutMs: 90_000,
-    describe: {
-      en: 'Tap the phone: `text` finds and taps that visible text (exact, then case/accent-insensitive, then substring), or give `x`+`y` from `iphone_screen`. A miss lists the text that is on screen. The reply reports what changed on the screen. When the same label shows more than once, pass `index` (1 = the first match).',
-      zh: '点手机：`text` 找到并点击屏幕上那段文字（先精确，再忽略大小写/重音，最后子串），或用 `iphone_screen` 给的 `x`+`y`。没匹配到会列出屏上现有文字，回包会说明屏幕变了什么。同名文字出现多次时用 `index` 指定第几个（1 = 第一个）。',
-    },
+    description:
+      'Tap the phone: `text` finds and taps that visible text (exact, then case/accent-insensitive, then substring), or give `x`+`y` from `iphone_screen`. A miss lists the text that is on screen. The reply reports what changed on the screen. When the same label shows more than once, pass `index` (1 = the first match).',
     params: {
       text: pText('Visible text to tap, matched against what the screen shows.'),
       index: pInteger(
@@ -348,10 +339,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'delta',
     timeoutMs: 90_000,
-    describe: {
-      en: 'Type into the focused field: tap the field first. `clear: true` empties it. iOS may autocorrect and capitalize, and the reply says when the screen does not show what was typed. CJK and emoji paste through Universal Clipboard, which makes iOS ask permission; the plugin answers that prompt itself.',
-      zh: '往已聚焦的输入框输入：先点输入框。`clear: true` 先清空。iOS 会纠错、会首字母大写；屏上文字和输入不一致时回包会说明。中日韩文字与 emoji 走通用剪贴板，iOS 会弹「允许粘贴」，插件会自动应答。',
-    },
+    description:
+      'Type into the focused field: tap the field first. `clear: true` empties it. iOS may autocorrect and capitalize, and the reply says when the screen does not show what was typed. CJK and emoji paste through Universal Clipboard, which makes iOS ask permission; the plugin answers that prompt itself.',
     params: {
       text: pTextRequired('The text to type.'),
       clear: pBoolean('Empty the field first (Cmd+A, then Delete).'),
@@ -373,10 +362,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'delta',
     timeoutMs: 90_000,
-    describe: {
-      en: 'Press a key: return, escape, tab, delete, space, up/down/left/right, or one character, with optional command/shift/option/control. Only shortcuts iOS itself implements work (Cmd+A/C/V in text fields), and Cmd+L did nothing in a measured iOS 26 mirroring session: tap the address bar itself.',
-      zh: '按硬件键：return、escape、tab、delete、space、方向键，或单个字符，可带 command/shift/option/control。只有 iOS 自带的快捷键有效（Cmd+A/C/V）；Cmd+L 无效，地址栏直接点。',
-    },
+    description:
+      'Press a key: return, escape, tab, delete, space, up/down/left/right, or one character, with optional command/shift/option/control. Only shortcuts iOS itself implements work (Cmd+A/C/V in text fields), and Cmd+L did nothing in a measured iOS 26 mirroring session: tap the address bar itself.',
     params: {
       key: pTextRequired(
         'Key name (return, escape, tab, delete, space, up, down, left, right) or one character.',
@@ -400,10 +387,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'delta',
     timeoutMs: 90_000,
-    describe: {
-      en: 'Swipe between two points in window points. A swipe is a drag: content follows it at about 140 points per second, so a slow one crosses a third of the screen and some web views ignore it. Flick (at most 150 ms over 70-80% of the height) for distance or to page a feed; to read a page use `iphone_screen` with `scroll: true`.',
-      zh: '在两点之间滑动（窗口点）。滑动就是拖动：内容以约 140 点/秒跟着走，所以慢滑一次只走三分之一屏，有些网页视图干脆不理会。要跳远或整页翻就甩（时长不超过 150ms、跨度占屏高 70-80%）；读页面用 `iphone_screen` 的 `scroll: true`。',
-    },
+    description:
+      'Swipe between two points in window points. A swipe is a drag: content follows it at about 140 points per second, so a slow one crosses a third of the screen and some web views ignore it. Flick (at most 150 ms over 70-80% of the height) for distance or to page a feed; to read a page use `iphone_screen` with `scroll: true`.',
     params: {
       from_x: pNumberRequired('Start X in window points.'),
       from_y: pNumberRequired('Start Y in window points.'),
@@ -433,10 +418,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'delta',
     timeoutMs: 120_000,
-    describe: {
-      en: 'Scroll until the given text shows on screen, then report the screen: right for reaching a label far down a page, since it stops the moment the text appears. `direction` says where that text is (down = further down the page), not which way the finger moves. `to_top: true` taps the status bar instead, which some apps ignore — check that the screen moved.',
-      zh: '一直滚到给定文字出现在屏幕上，然后回报屏幕：适合到达页面深处某个词，一出现就停。`direction` 指文字在哪边（down = 页面更下方），不是手指方向。`to_top: true` 改为点状态栏跳顶，有些应用不理会——看屏幕是否真的动了。',
-    },
+    description:
+      'Scroll until the given text shows on screen, then report the screen: right for reaching a label far down a page, since it stops the moment the text appears. `direction` says where that text is (down = further down the page), not which way the finger moves. `to_top: true` taps the status bar instead, which some apps ignore — check that the screen moved.',
     params: {
       label: pText('Text to scroll into view, matched by OCR as the screen shows it.'),
       direction: pEnum(['down', 'up', 'left', 'right'], 'Where the text is (default down).'),
@@ -474,10 +457,7 @@ const CORE: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'after',
     timeoutMs: 60_000,
-    describe: {
-      en: 'Go to the Home Screen. The reply reports what appeared.',
-      zh: '回到主屏幕。回包说明出现了什么。',
-    },
+    description: 'Go to the Home Screen. The reply reports what appeared.',
     params: {},
     build: () => ({}),
   },
@@ -488,10 +468,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'after',
     timeoutMs: 60_000,
-    describe: {
-      en: 'Go back one screen by tapping the back chevron in the navigation bar. iOS does not implement Cmd+[. The reply reports what appeared.',
-      zh: '点导航栏的返回箭头回上一屏。iOS 不响应 Cmd+[。回包说明出现了什么。',
-    },
+    description:
+      'Go back one screen by tapping the back chevron in the navigation bar. iOS does not implement Cmd+[. The reply reports what appeared.',
     params: {},
     build: () => ({}),
   },
@@ -504,10 +482,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'after',
     timeoutMs: 120_000,
-    describe: {
-      en: 'Open something: `app` launches that app through Spotlight (use the name shown on the Home Screen, not a translation), `url` opens a link in Safari. Give exactly one. A name with no Mac key is pasted, and that paste can fail: when the reply says it did not land, tap the app on screen instead of retrying.',
-      zh: '打开东西：`app` 用 Spotlight 启动该应用（用主屏幕上的名字，不要翻译），`url` 在 Safari 打开链接。二者只给一个。字在 Mac 键盘上打不出的名字要走粘贴，而粘贴可能失败：回包说没落上时改点屏幕上的应用，别重试。',
-    },
+    description:
+      'Open something: `app` launches that app through Spotlight (use the name shown on the Home Screen, not a translation), `url` opens a link in Safari. Give exactly one. A name with no Mac key is pasted, and that paste can fail: when the reply says it did not land, tap the app on screen instead of retrying.',
     params: {
       app: pText('App display name, as shown on the Home Screen.'),
       url: pText('Absolute http(s) URL to open in Safari.'),
@@ -546,10 +522,8 @@ const CORE: readonly ToolSpec[] = [
         : 'mutation',
     surface: 'after',
     timeoutMs: 120_000,
-    describe: {
-      en: 'Move between apps: `switcher` opens the app switcher, `spotlight` the search, `reset` force-quits the named `app` for a fresh state, `restart` reopens iPhone Mirroring when input stops landing. `restart` ends the session: ask the user first.',
-      zh: '应用层面操作：`switcher` 打开应用切换器，`spotlight` 打开搜索，`reset` 强制退出 `app` 回到干净状态，`restart` 在输入失效时重开 iPhone 镜像。`restart` 会中断会话：先问用户。',
-    },
+    description:
+      'Move between apps: `switcher` opens the app switcher, `spotlight` the search, `reset` force-quits the named `app` for a fresh state, `restart` reopens iPhone Mirroring when input stops landing. `restart` ends the session: ask the user first.',
     params: {
       action: pEnum(
         ['switcher', 'spotlight', 'reset', 'restart'],
@@ -576,10 +550,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'mutation',
     surface: 'none',
     timeoutMs: 90_000,
-    describe: {
-      en: 'Copy on the phone and return the exact text, for what OCR can misread: a code, a URL, a long value. `select_all: true` copies the whole focused field first. Needs Handoff on both devices; it overwrites both clipboards.',
-      zh: '在手机上复制并返回精确文字，适合 OCR 容易看错的内容：验证码、链接、长文本。`select_all: true` 先全选整个输入框。需要两端开启接力；会覆盖两边的剪贴板。',
-    },
+    description:
+      'Copy on the phone and return the exact text, for what OCR can misread: a code, a URL, a long value. `select_all: true` copies the whole focused field first. Needs Handoff on both devices; it overwrites both clipboards.',
     params: {
       select_all: pBoolean('Press Cmd+A before Cmd+C, to copy the whole focused field.'),
       timeout: pInteger('Most seconds to wait for the copy to reach the Mac.'),
@@ -597,10 +569,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'sensitive',
     surface: 'after',
     timeoutMs: 240_000,
-    describe: {
-      en: 'Run steps you have already seen work, in one call: ["tap: Settings", "tap: Wi-Fi", "press_key: return"]. Steps: tap: <text|@x,y>, tap: <text> [2] for the second match, type: <text>, press_key: <key>, wait_for: <text>, assert_visible: <text>, swipe: <up|down>, scroll_to: <text>, launch: <app>, home; `condition:` and `repeat:` envelopes run too. Stops at the first failure.',
-      zh: '一次跑多个已验证的步骤：["tap: 设置", "tap: 无线局域网", "press_key: return"]。步骤：tap: <文字|@x,y>、tap: <文字> [2] 点第二个、type: <文字>、press_key: <键>、wait_for: <文字>、assert_visible: <文字>、swipe: <up|down>、scroll_to: <文字>、launch: <应用>、home；`condition:` 与 `repeat:` 包裹也能跑。第一个失败就停。',
-    },
+    description:
+      'Run steps you have already seen work, in one call: ["tap: Settings", "tap: Wi-Fi", "press_key: return"]. Steps: tap: <text|@x,y>, tap: <text> [2] for the second match, type: <text>, press_key: <key>, wait_for: <text>, assert_visible: <text>, swipe: <up|down>, scroll_to: <text>, launch: <app>, home; `condition:` and `repeat:` envelopes run too. Stops at the first failure.',
     params: {
       steps: pStringArray('Steps in the order they run.', true),
       task: pText(
@@ -621,10 +591,8 @@ const CORE: readonly ToolSpec[] = [
     approval: 'sensitive',
     surface: 'after',
     timeoutMs: 120_000,
-    describe: {
-      en: 'Run any raw engine tool by name with its own arguments, for what the curated tools do not cover (long_press, pinch, drag, notes, skills, recording). An unknown name is rejected; read-only targets skip the approval prompt.',
-      zh: '按名字调用任意底层工具，覆盖精选工具没包的能力（长按、捏合、拖拽、备注、技能、录制）。名字不存在会被拒绝；只读目标不触发审批。',
-    },
+    description:
+      'Run any raw engine tool by name with its own arguments, for what the curated tools do not cover (long_press, pinch, drag, notes, skills, recording). An unknown name is rejected; read-only targets skip the approval prompt.',
     params: {
       tool: pTextRequired('Upstream tool name, for example `long_press`.'),
       args: {
@@ -664,10 +632,8 @@ const ADVANCED: readonly ToolSpec[] = [
     surface: 'delta',
     timeoutMs: 120_000,
     advanced: true,
-    describe: {
-      en: 'Long press, double tap, drag, pinch, rotate, or shake: choose `action` and give the coordinates it needs (`shake` needs none). Two-finger gestures briefly bring the mirror window forward.',
-      zh: '长按、双击、拖拽、捏合、旋转或摇一摇：选 `action` 并给对应坐标（`shake` 不需要坐标）。双指手势会把镜像窗口短暂提到前台。',
-    },
+    description:
+      'Long press, double tap, drag, pinch, rotate, or shake: choose `action` and give the coordinates it needs (`shake` needs none). Two-finger gestures briefly bring the mirror window forward.',
     params: {
       action: pEnum(
         ['long_press', 'double_tap', 'drag', 'pinch', 'rotate', 'shake'],
@@ -728,10 +694,8 @@ const ADVANCED: readonly ToolSpec[] = [
     surface: 'none',
     timeoutMs: 60_000,
     advanced: true,
-    describe: {
-      en: 'Keep or read notes about an app for later sessions: `note` saves one line under `topic`; without `note` it lists topics or reads one. `replaces` corrects an earlier line. Never store passwords, codes or personal content.',
-      zh: '给某个应用存/读跨会话的备注：`note` 在 `topic` 下存一行；不给 `note` 就列出主题或读某个主题。`replaces` 用来改正旧行。绝不要存密码、验证码或隐私内容。',
-    },
+    description:
+      'Keep or read notes about an app for later sessions: `note` saves one line under `topic`; without `note` it lists topics or reads one. `replaces` corrects an earlier line. Never store passwords, codes or personal content.',
     params: {
       topic: pText('App or subject, for example "Clock". Omit to list topics.'),
       note: pText('One line to remember, at most 500 characters.'),
@@ -753,10 +717,8 @@ const ADVANCED: readonly ToolSpec[] = [
     surface: 'none',
     timeoutMs: 120_000,
     advanced: true,
-    describe: {
-      en: 'Hear what the phone is playing (a reel, a voice message) as text. Start playback first; `language` is the phone language, for example fr-CA. Silence means nothing was playing.',
-      zh: '把手机正在播放的声音（短视频、语音消息）读成文字。先让它播放；`language` 是手机语言，例如 fr-CA。听不到内容说明没在播。',
-    },
+    description:
+      'Hear what the phone is playing (a reel, a voice message) as text. Start playback first; `language` is the phone language, for example fr-CA. Silence means nothing was playing.',
     params: {
       seconds: pInteger('How long to listen, 1 to 60 (default 10).'),
       language: pText('Spoken language as a BCP-47 tag, for example fr-CA.'),
@@ -772,10 +734,8 @@ const ADVANCED: readonly ToolSpec[] = [
     surface: 'after',
     timeoutMs: 120_000,
     advanced: true,
-    describe: {
-      en: "Switch the phone's network: airplane_on/off, wifi_on/off, cellular_on/off. Turning airplane mode or Wi-Fi off can end the mirroring session.",
-      zh: '切换手机网络：airplane_on/off、wifi_on/off、cellular_on/off。开飞行模式或关 Wi-Fi 可能直接断开镜像连接。',
-    },
+    description:
+      "Switch the phone's network: airplane_on/off, wifi_on/off, cellular_on/off. Turning airplane mode or Wi-Fi off can end the mirroring session.",
     params: {
       mode: pEnum(
         ['airplane_on', 'airplane_off', 'wifi_on', 'wifi_off', 'cellular_on', 'cellular_off'],
@@ -793,10 +753,8 @@ const ADVANCED: readonly ToolSpec[] = [
     surface: 'none',
     timeoutMs: 60_000,
     advanced: true,
-    describe: {
-      en: 'Hold one finger across calls, for a virtual joystick or a long drag: `begin` at a point, `move` to another, then `end`. A held touch is released after 30 s idle; `cancel` always releases it.',
-      zh: '跨调用按住一根手指，适合虚拟摇杆或长距离拖拽：`begin` 落在某点，`move` 移到另一点，最后 `end`。按住闲置 30 秒会自动松手；`cancel` 一定松手。',
-    },
+    description:
+      'Hold one finger across calls, for a virtual joystick or a long drag: `begin` at a point, `move` to another, then `end`. A held touch is released after 30 s idle; `cancel` always releases it.',
     params: {
       action: pEnum(
         ['begin', 'move', 'end', 'cancel'],
@@ -824,10 +782,8 @@ const ADVANCED: readonly ToolSpec[] = [
     surface: 'none',
     timeoutMs: 90_000,
     advanced: true,
-    describe: {
-      en: 'Hold keyboard keys down for a while, optionally dragging the mouse at the same time: the input a game that switched to keyboard and mouse controls needs. The mirror window has to be frontmost.',
-      zh: '按住若干键盘键一段时间，可同时拖拽鼠标：给切换到键鼠控制的游戏用。需要镜像窗口在最前面。',
-    },
+    description:
+      'Hold keyboard keys down for a while, optionally dragging the mouse at the same time: the input a game that switched to keyboard and mouse controls needs. The mirror window has to be frontmost.',
     params: {
       keys: pStringArray(
         'Keys to hold, for example ["w"] or ["shift", "w"].',
@@ -862,10 +818,8 @@ const ADVANCED: readonly ToolSpec[] = [
     surface: 'none',
     timeoutMs: 120_000,
     advanced: true,
-    describe: {
-      en: 'Record the mirrored screen to a .mov file on the Mac: `start` (optionally with `output_path`), later `stop` to get the path. A recording that ended by itself still returns its file.',
-      zh: '把镜像画面录成 Mac 上的 .mov：`start`（可给 `output_path`），之后 `stop` 拿文件路径。自己结束的录制也会返回文件。',
-    },
+    description:
+      'Record the mirrored screen to a .mov file on the Mac: `start` (optionally with `output_path`), later `stop` to get the path. A recording that ended by itself still returns its file.',
     params: {
       action: pEnum(['start', 'stop'], 'Which end of the recording this call is.', true),
       output_path: pText('With `start`: absolute path of the .mov to write.'),
@@ -885,10 +839,8 @@ const ADVANCED: readonly ToolSpec[] = [
     surface: 'none',
     timeoutMs: 120_000,
     advanced: true,
-    describe: {
-      en: 'Time a screen transition: run `action` (for example "tap:Settings") and wait for `until`, then report how long it took. Fails when it takes longer than `max_seconds`.',
-      zh: '测量一次屏幕过渡：执行 `action`（例如 "tap:Settings"）并等 `until` 出现，然后报告耗时；超过 `max_seconds` 就失败。',
-    },
+    description:
+      'Time a screen transition: run `action` (for example "tap:Settings") and wait for `until`, then report how long it took. Fails when it takes longer than `max_seconds`.',
     params: {
       action: pTextRequired(
         'Action in `type:value` form: `tap:Label`, `launch:App`, `press_key:return`.',
@@ -917,10 +869,8 @@ const ADVANCED: readonly ToolSpec[] = [
     surface: 'none',
     timeoutMs: 60_000,
     advanced: true,
-    describe: {
-      en: 'List the automation targets the engine knows, or switch which one every tool drives. While a macOS window is the target, the curated iphone_* tools pause: switch back to "iphone" to drive the phone again.',
-      zh: '列出引擎已知的自动化目标，或切换所有工具驱动的目标。目标为某个 macOS 窗口时，精选的 iphone_* 工具会暂停；切回 "iphone" 才能继续操作手机。',
-    },
+    description:
+      'List the automation targets the engine knows, or switch which one every tool drives. While a macOS window is the target, the curated iphone_* tools pause: switch back to "iphone" to drive the phone again.',
     params: {
       action: pEnum(['list', 'switch'], 'List targets, or switch to one.', true),
       target: pText('With `switch`: the target name to activate, for example "iphone".'),

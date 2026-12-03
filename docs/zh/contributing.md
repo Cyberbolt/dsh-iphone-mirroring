@@ -68,6 +68,6 @@ pnpm vendor:engine   # 下载固定版本的引擎到 vendor/ 并校验
 ## 文档与风格
 
 - 文档先写英文，中文版保持同样的章节顺序：README 用 `README.zh.md`，其余放 `docs/zh/`。
-- 工具描述和技能是产品表面，不是文档：它们每次请求都被模型读到，所以要短；`language: en | zh` 决定注册
-  哪一套。
+- 工具描述、参数说明、回包文本是产品表面，不是文档：模型每次请求都会读到，所以要短，而且只有英文。中文
+  属于给人看的那几层：`README.zh.md`、`docs/zh/`、`locale/` 和面板。
 - prettier 覆盖 `.prettierignore` 之外的所有文件；`pnpm check` 是提交前的闸门。

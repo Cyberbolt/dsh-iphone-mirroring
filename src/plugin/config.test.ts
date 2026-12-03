@@ -18,18 +18,16 @@ describe('resolveConfig', () => {
   });
 
   it('merges a partial override', () => {
-    const config = resolved({ language: 'zh', advancedTools: true, screenChars: 300 });
-    expect(config.language).toBe('zh');
+    const config = resolved({ advancedTools: true, screenChars: 300 });
     expect(config.advancedTools).toBe(true);
     expect(config.screenChars).toBe(300);
     expect(config.timeoutMs).toBe(DEFAULT_CONFIG.timeoutMs);
   });
 
   it('warns about unknown keys instead of failing', () => {
-    const config = resolved({ langauge: 'zh' });
-    expect(config.language).toBe('en');
+    resolved({ langauge: 'zh' });
     expect(warnings[0]).toContain('unknown config key `langauge`');
-    expect(warnings[0]).toContain('language');
+    expect(warnings[0]).toContain('supported keys');
   });
 
   it('takes the input path it was given, and refuses anything else', () => {
@@ -43,7 +41,7 @@ describe('resolveConfig', () => {
   it('rejects a value outside its enum with the supported list', () => {
     expect(() => resolved({ surface: 'sometimes' })).toThrow(/surface.*delta \| after \| none/);
     expect(() => resolved({ approvals: 'maybe' })).toThrow(/approvals/);
-    expect(() => resolved({ language: 'fr' })).toThrow(/language/);
+    expect(() => resolved({ pasteConsent: 'maybe' })).toThrow(/pasteConsent/);
   });
 
   it('rejects out-of-range numbers', () => {

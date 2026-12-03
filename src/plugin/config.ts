@@ -6,7 +6,6 @@
  * activation with the supported list.
  */
 
-export type ConfigLanguage = 'en' | 'zh';
 export type ConfigSurface = 'delta' | 'after' | 'none';
 export type ConfigApprovals = 'sensitive' | 'all' | 'none';
 /**
@@ -31,7 +30,6 @@ export type ConfigInputPath = 'auto' | 'window' | 'hid';
 export interface PluginConfig {
   /** Absolute path or command name of mirroir-mcp. */
   readonly bin: string | undefined;
-  readonly language: ConfigLanguage;
   readonly surface: ConfigSurface;
   readonly screenChars: number;
   readonly deltaMax: number;
@@ -46,7 +44,6 @@ export interface PluginConfig {
 
 export const DEFAULT_CONFIG: PluginConfig = {
   bin: undefined,
-  language: 'en',
   surface: 'delta',
   screenChars: 800,
   deltaMax: 8,
@@ -61,7 +58,6 @@ export const DEFAULT_CONFIG: PluginConfig = {
 
 const KEYS = [
   'bin',
-  'language',
   'surface',
   'screenChars',
   'deltaMax',
@@ -135,8 +131,6 @@ export function resolveConfig(raw: unknown, warn: (message: string) => void): Pl
   }
   return {
     bin: stringValue(input['bin'], 'bin') ?? DEFAULT_CONFIG.bin,
-    language:
-      enumValue(input['language'], ['en', 'zh'] as const, 'language') ?? DEFAULT_CONFIG.language,
     surface:
       enumValue(input['surface'], ['delta', 'after', 'none'] as const, 'surface') ??
       DEFAULT_CONFIG.surface,
@@ -169,7 +163,6 @@ export function resolveConfig(raw: unknown, warn: (message: string) => void): Pl
 export function describeConfig(config: PluginConfig): Record<string, string | number | boolean> {
   return {
     ...(config.bin === undefined ? {} : { bin: config.bin }),
-    language: config.language,
     surface: config.surface,
     screenChars: config.screenChars,
     deltaMax: config.deltaMax,

@@ -89,7 +89,6 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 | 键               | 默认值      | 含义                                                |
 | ---------------- | ----------- | --------------------------------------------------- |
 | `bin`            | —           | 你自己的引擎（路径或命令名），优先于随包内置的那份  |
-| `language`       | `en`        | 工具描述语言：`en` / `zh`（注册时选一次）           |
 | `surface`        | `delta`     | 读屏回传方式：`delta` / `after` / `none`            |
 | `screenChars`    | `800`       | 可见文字行的字数上限                                |
 | `deltaMax`       | `8`         | 新增/消失条目的条数上限                             |

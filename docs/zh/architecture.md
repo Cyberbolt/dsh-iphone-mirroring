@@ -23,7 +23,7 @@ DSH 宿主
 |                | MCP 行                                | 插件行                                                             |
 | -------------- | ------------------------------------- | ------------------------------------------------------------------ |
 | 每次请求工具数 | 45                                    | 15（`advancedTools` 再开 9 个），schema ≈2.9k tokens 而不是 ≈11.5k |
-| 命名与描述     | `mcp__mirroir__describe_screen`，英文 | `iphone_screen`，英文或中文（`language`）                          |
+| 命名与描述     | `mcp__mirroir__describe_screen`，英文 | `iphone_screen`，英文（模型面只保留一种语言）                      |
 | 风险闸门       | 只有上游 `permissions.json`           | 另有按工具类别区分的 DSH 审批（`ask`/`never`，有审计）             |
 | 动作之后       | 还得再读一次屏                        | 回包带 `<surface>`：当前屏幕、新增、消失                           |
 
@@ -90,7 +90,7 @@ MCP 在这里没有值得另造的非 MCP 传输：插件直接用二进制本�
 
 ## 工具面
 
-每个工具都在 `src/tools/specs.ts` 里手写：名字、双语描述、参数 schema、调用哪个上游工具、参数怎么映射、
+每个工具都在 `src/tools/specs.ts` 里手写：名字、描述、参数 schema、调用哪个上游工具、参数怎么映射、
 审批等级、回读模式。
 
 `src/tools/build.ts` 用同一套执行流程服务所有工具：

@@ -212,7 +212,6 @@ try {
     buildToolDefinitions({
       engine,
       targets: new TargetGuard(),
-      language: 'en',
       surface: 'delta',
       screenChars: 400,
       deltaMax: 8,

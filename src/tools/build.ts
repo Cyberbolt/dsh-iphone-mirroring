@@ -53,7 +53,7 @@ import { appendPage, startPage, type PageLine, type PageText } from './page.js';
 import { CHROME_MAX_Y_PT, formatSharedRows } from './rows.js';
 import { boundRead, boundText, joinSections, toModelError } from './format.js';
 import { paramsToSchema } from './params.js';
-import { upstreamFor, selectSpecs, type ToolLanguage, type ToolSpec } from './specs.js';
+import { upstreamFor, selectSpecs, type ToolSpec } from './specs.js';
 import {
   classifyScreen,
   diffScreen,
@@ -127,7 +127,6 @@ export interface ToolDeps {
   readonly engine: Engine;
   /** Which target the engine drives, so curated tools never act on a macOS window. */
   readonly targets: TargetGuard;
-  readonly language: ToolLanguage;
   readonly surface: SurfaceConfig;
   readonly screenChars: number;
   readonly deltaMax: number;
@@ -182,7 +181,7 @@ function asImageRef(value: unknown): ImageAttachmentRef | undefined {
 function makeDefinition(spec: ToolSpec, deps: ToolDeps): ToolDefinition {
   return {
     name: spec.name,
-    description: spec.describe[deps.language],
+    description: spec.description,
     parameters: paramsToSchema(spec.params),
     timeoutMs: spec.timeoutMs,
     output: {

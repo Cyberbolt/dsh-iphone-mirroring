@@ -167,7 +167,6 @@ export async function apply(ctx: DshContext, rawConfig: unknown): Promise<void> 
     const definitions = buildToolDefinitions({
       engine,
       targets,
-      language: config.language,
       surface: config.surface,
       screenChars: config.screenChars,
       deltaMax: config.deltaMax,

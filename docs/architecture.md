@@ -25,7 +25,7 @@ four things the row cannot:
 |                        | MCP row                                  | plugin row                                                                     |
 | ---------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
 | Tools in every request | 45                                       | 15 (+9 behind `advancedTools`), ≈2.9k tokens of schema instead of ≈11.5k       |
-| Names / descriptions   | `mcp__mirroir__describe_screen`, English | `iphone_screen`, English or Chinese (`language`)                               |
+| Names / descriptions   | `mcp__mirroir__describe_screen`, English | `iphone_screen`, English (model-facing prose has one language)                 |
 | Risk gate              | upstream `permissions.json` only         | + DSH approval prompts per tool class (`ask` / `never`, audited)               |
 | After an action        | read the screen again                    | the reply carries `<surface>`: the screen now, what appeared, what disappeared |
 
@@ -107,7 +107,7 @@ fact on its own card.
 
 ## Tool surface
 
-Every tool is authored in `src/tools/specs.ts`: name, both-language description, parameter schema,
+Every tool is authored in `src/tools/specs.ts`: name, description, parameter schema,
 which upstream tool it calls, how its arguments map, its approval class and its read-back mode.
 
 One execution pattern serves all of them (`src/tools/build.ts`):

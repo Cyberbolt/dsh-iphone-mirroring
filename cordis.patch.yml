@@ -12,7 +12,6 @@
     - id: iphone-mirroring
       name: 'dsh-iphone-mirroring'
       config:
-        language: en # tool descriptions: en | zh
         surface: delta # screen read-back after an action: delta | after | none
         approvals: sensitive # ask before risky actions: sensitive | all | none
         advancedTools: false # add the 9 opt-in tools (gesture, touch, hold, record, measure, target, notes, listen, network)

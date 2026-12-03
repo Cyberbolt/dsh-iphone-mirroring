@@ -107,13 +107,13 @@ describe('tool surface', () => {
     expect(new Set(names).size).toBe(names.length);
   });
 
-  it('has both languages for every tool and short, non-empty prose', () => {
+  it('carries short, non-empty English prose for every tool', () => {
     for (const spec of ALL_SPECS) {
-      for (const language of ['en', 'zh'] as const) {
-        const text = spec.describe[language];
-        expect(text.length, `${spec.name}.${language}`).toBeGreaterThan(12);
-        expect(text.length, `${spec.name}.${language}`).toBeLessThan(400);
-      }
+      // Model-facing prose is English only: a Chinese copy would be a second
+      // source of truth for the same behaviour, and no reader beyond the model.
+      expect(spec.description.length, spec.name).toBeGreaterThan(12);
+      expect(spec.description.length, spec.name).toBeLessThan(400);
+      expect(spec.description, spec.name).not.toMatch(/[\u3400-\u9fff]/);
       for (const [key, param] of Object.entries(spec.params)) {
         expect(param.description, `${spec.name}.${key}`).not.toBe('');
       }
@@ -121,13 +121,13 @@ describe('tool surface', () => {
   });
 
   it('stays inside the schema budget the plugin exists for', () => {
-    const payload = (specs: readonly ToolSpec[], language: 'en' | 'zh'): number =>
+    const payload = (specs: readonly ToolSpec[]): number =>
       specs.reduce(
         (total, spec) =>
           total +
           JSON.stringify({
             name: spec.name,
-            description: spec.describe[language],
+            description: spec.description,
             parameters: paramsToSchema(spec.params),
           }).length,
         0,
@@ -138,16 +138,10 @@ describe('tool surface', () => {
     // the paste-permission wording, and 12,100 for the read guidance that keeps a
     // run from spending its budget on swipes that cannot scroll a web view: the
     // reading order of a page read, the drag speed that makes a swipe useless for
-    // distance, and the status-bar tap behind `to_top`. Measured now: 11,987 (en
-    // core), 9,788 (zh core), 5,783 (en advanced), before the plugin-side page walk.
-    expect(payload(selectSpecs(false), 'en')).toBeLessThanOrEqual(12_100);
-    expect(payload(selectSpecs(false), 'zh')).toBeLessThanOrEqual(9_800);
-    expect(
-      payload(
-        selectSpecs(true).filter((spec) => spec.advanced),
-        'en',
-      ),
-    ).toBeLessThanOrEqual(5_900);
+    // distance, and the status-bar tap behind `to_top`. Measured now: 11,987
+    // (core), 5,783 (advanced), before the plugin-side page walk.
+    expect(payload(selectSpecs(false))).toBeLessThanOrEqual(12_100);
+    expect(payload(selectSpecs(true).filter((spec) => spec.advanced))).toBeLessThanOrEqual(5_900);
   });
 });
 

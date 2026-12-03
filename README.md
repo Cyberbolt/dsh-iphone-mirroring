@@ -94,7 +94,6 @@ The row inserts with default configuration. Override any key under the same `id`
 | Key              | Default     | Meaning                                                                        |
 | ---------------- | ----------- | ------------------------------------------------------------------------------ |
 | `bin`            | —           | your own engine (path or command name), takes precedence over the bundled copy |
-| `language`       | `en`        | tool description language: `en` / `zh` (chosen once, at registration)          |
 | `surface`        | `delta`     | screen read-back: `delta` / `after` / `none`                                   |
 | `screenChars`    | `800`       | cap for the visible-text line                                                  |
 | `deltaMax`       | `8`         | cap for added/removed entries                                                  |
