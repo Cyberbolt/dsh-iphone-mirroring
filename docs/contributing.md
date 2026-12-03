@@ -65,12 +65,26 @@ vendors it before packing and asserts it is in the tarball.
 
 ## Publishing
 
-`publish.yml` publishes from `main` only, through an npm trusted publisher bound to this repository and
-that filename, so there is no token in the repo. It publishes when the version in `package.json` is not
-on the registry yet, and refuses anything in the `0.0.0-*` range the placeholder releases use.
+`publish.yml` runs on every push to `main` and can be dispatched from `main`; its first step refuses any
+other ref, because the job holds the token that writes the release. npm publishing goes through a
+trusted publisher bound to this repository and that filename, so there is no token in the repo. It
+publishes when the version in `package.json` is not on the registry yet, and refuses anything in the
+`0.0.0-*` range the placeholder releases use.
 
-A release is therefore: bump `package.json`, merge to `main`, watch the workflow. A merge that does not
-bump the version finishes green without touching npm.
+The same job then tags that version and publishes the GitHub release for it:
+
+- tag and title `v<version>`, with notes generated from the pull requests merged since the previous
+  release;
+- the tag targets the commit npm recorded for that version (`gitHead`); right after a fresh publish the
+  registry has not served that field yet, so it falls back to the workflow's own commit;
+- a version with a suffix such as `0.8.0-rc.1` becomes a prerelease.
+
+That step is idempotent and also runs when npm already had the version, so re-running the workflow
+repairs a tag or release that was missed, and a merge that does not bump the version still guarantees
+the release for the current version exists.
+
+A release is therefore: bump `package.json`, merge to `main`, watch the workflow. The run publishes the
+version to npm and publishes `v<version>` on GitHub; re-running it changes nothing when both exist.
 
 ## Docs and style
 

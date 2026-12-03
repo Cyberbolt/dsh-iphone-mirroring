@@ -60,10 +60,22 @@ pnpm vendor:engine   # 下载固定版本的引擎到 vendor/ 并校验
 
 ## 发布
 
-`publish.yml` 只从 `main` 发布，走绑定到本仓库与该文件名的 npm trusted publisher，所以仓库里没有 token。
-当 `package.json` 的版本还不在 registry 上时它才发布，并拒绝占位版本用的 `0.0.0-*` 区间。
+`publish.yml` 在每次 push 到 `main` 时运行，也可以从 `main` 手动 dispatch；第一步拒绝任何其他 ref，
+因为这个 job 手里的 token 能写 Release。npm 侧走绑定到本仓库与该文件名的 trusted publisher，所以仓库里
+没有 token。当 `package.json` 的版本还不在 registry 上时它才发布，并拒绝占位版本用的 `0.0.0-*` 区间。
 
-所以一次发布是：改 `package.json` 版本 → 合进 `main` → 盯一眼工作流。没改版本的合并会绿着结束，不碰 npm。
+同一个 job 接着给该版本打 tag、发 GitHub Release：
+
+- tag 与标题是 `v<version>`，notes 由上一次 release 之后合并的 PR 自动生成；
+- tag 指向 npm 为该版本记录的提交（`gitHead`）；刚发完包时 registry 还没吐出这个字段，退回用工作流自己的
+  提交；
+- 带后缀的版本（如 `0.8.0-rc.1`）标成 prerelease。
+
+这一步是幂等的，并且在 npm 上已经有该版本时也会跑：所以重跑工作流能补上漏掉的 tag 或 Release，而没改版本的
+合并也会保证当前版本的 Release 存在。
+
+所以一次发布是：改 `package.json` 版本 → 合进 `main` → 盯一眼工作流。这次 run 会把该版本发到 npm，并在
+GitHub 上发布 `v<version>`；两者都在时重跑什么都不会改。
 
 ## 文档与风格
 
