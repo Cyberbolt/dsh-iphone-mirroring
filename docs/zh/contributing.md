@@ -79,6 +79,12 @@ tag 刻意不走 `gh release create --target`：当被 tagging 的提交里 `.gi
 这一步是幂等的，并且在 npm 上已经有该版本时也会跑：所以重跑工作流能补上漏掉的 tag 或 Release，而没改版本的
 合并也会保证当前版本的 Release 存在。若 tag 已指向别的提交，则这次 run 直接失败，而不是重新打 tag。
 
+仓库必须放行这个 job 要的写权限：**Settings → Actions → General → Workflow permissions** 要设成
+"Read and write"。工作流里的 `permissions:` 只能收窄这个默认值，不能放宽；在 read 默认下，
+`gh release create`、`git/refs` 这类写操作一律被拒成
+`HTTP 403: Resource not accessible by integration`，文件里写什么权限都没用。重跑沿用它所重放的那次
+run 的权限快照，所以改完设置只有下一次 push 到 `main` 才生效。
+
 所以一次发布是：改 `package.json` 版本 → 合进 `main` → 盯一眼工作流。这次 run 会把该版本发到 npm，并在
 GitHub 上发布 `v<version>`；两者都在时重跑什么都不会改。
 
