@@ -75,28 +75,19 @@ The same job then tags that version and publishes the GitHub release for it:
 
 - tag and title `v<version>`, with notes generated from the pull requests merged since the previous
   release;
-- the tag is created through the Git References API and points at the commit npm recorded for that
-  version (`gitHead`); right after a fresh publish the registry has not served that field yet, so it
-  falls back to the workflow's own commit;
+- the tag goes on the commit the run is on — the default branch tip — so a re-run that repairs an older
+  version tags the commit it was started from; npm's `gitHead` stays the record of what was built;
 - a version with a suffix such as `0.8.0-rc.1` becomes a prerelease.
 
-The tag is deliberately not created by `gh release create --target`. When the tagged commit's
-`.github/workflows/` tree differs from the default branch tip, the Releases API asks for the `workflows`
-scope, which a `GITHUB_TOKEN` cannot hold, and answers `HTTP 403: Resource not accessible by
-integration`. A ref created through the API is not a receive-pack push, so `contents: write` is enough,
-and the release then reuses that tag.
+The tag is deliberately not put on npm's `gitHead` commit. The Releases API materializes the tag named by
+`--target`, and when that commit's `.github/workflows/` tree differs from the default branch tip it asks
+for the `workflows` scope, which only a PAT or App token can hold — never a `GITHUB_TOKEN`. The request
+then fails as `HTTP 403: Resource not accessible by integration`, and the same guard covers a tag created
+through `git/refs` or pushed with git. Tagging the tip needs `contents: write` alone.
 
 That step is idempotent and also runs when npm already had the version, so re-running the workflow
-repairs a tag or release that was missed, and a merge that does not bump the version still guarantees
-the release for the current version exists. A tag that exists at another commit fails the run instead of
-being retagged.
-
-The repository has to allow the write the job asks for: **Settings → Actions → General → Workflow
-permissions** must be "Read and write". The `permissions:` block in the workflow can narrow that default
-but not widen it, so under the read default every write — `gh release create`, `git/refs` — is refused
-as `HTTP 403: Resource not accessible by integration` no matter what the file requests. A re-run keeps
-the permission snapshot of the run it replays, so changing the setting only takes effect on the next
-push to `main`.
+repairs a tag or release that was missed, and a merge that does not bump the version still guarantees the
+release for the current version exists.
 
 A release is therefore: bump `package.json`, merge to `main`, watch the workflow. The run publishes the
 version to npm and publishes `v<version>` on GitHub; re-running it changes nothing when both exist.
