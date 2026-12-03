@@ -2,12 +2,12 @@
 
 # dsh-iphone-mirroring
 
-**English** · [简体中文](README.zh.md)
+**English** · [简体中文](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/README.zh.md)
 
 [![DSH 0.2.2-rc.5+](https://img.shields.io/badge/DSH-0.2.2--rc.5%2B-blue)](#install)
 [![Apple Silicon](https://img.shields.io/badge/platform-Apple%20Silicon-lightgrey)](#install)
-[![license MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
-[![engine mirroir-mcp 0.53.0](https://img.shields.io/badge/engine-mirroir--mcp%200.53.0-orange)](THIRD_PARTY_NOTICES.md)
+[![license MIT](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/LICENSE)
+[![engine mirroir-mcp 0.53.0](https://img.shields.io/badge/engine-mirroir--mcp%200.53.0-orange)](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/THIRD_PARTY_NOTICES.md)
 
 **Let DeepSeek Harness drive your iPhone.**
 
@@ -125,9 +125,9 @@ For anything else, open [an issue](https://github.com/Cyberbolt/dsh-iphone-mirro
 
 ## Documentation
 
-- [Architecture and reading guide](docs/architecture.md) · [中文](docs/zh/architecture.md)
-- [Contributing](docs/contributing.md) · [中文](docs/zh/contributing.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Architecture and reading guide](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/docs/architecture.md) · [中文](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/docs/zh/architecture.md)
+- [Contributing](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/docs/contributing.md) · [中文](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/docs/zh/contributing.md)
+- [Third-party notices](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/THIRD_PARTY_NOTICES.md)
 - [Issues and feedback](https://github.com/Cyberbolt/dsh-iphone-mirroring/issues)
 
 ## Development
@@ -143,4 +143,4 @@ pnpm e2e             # read-only live check against the real engine
 
 MIT for the plugin. The engine is an unmodified redistributed copy of `mirroir-mcp` 0.53.0, which is
 Apache-2.0: its licence text ships in `vendor/LICENSE.mirroir-mcp`, and the details are in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[THIRD_PARTY_NOTICES.md](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/THIRD_PARTY_NOTICES.md).

@@ -2,12 +2,12 @@
 
 # dsh-iphone-mirroring
 
-[English](README.md) · **简体中文**
+[English](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/README.md) · **简体中文**
 
 [![DSH 0.2.2-rc.5+](https://img.shields.io/badge/DSH-0.2.2--rc.5%2B-blue)](#安装)
 [![Apple Silicon](https://img.shields.io/badge/platform-Apple%20Silicon-lightgrey)](#安装)
-[![license MIT](https://img.shields.io/badge/license-MIT-2ea44f)](LICENSE)
-[![engine mirroir-mcp 0.53.0](https://img.shields.io/badge/engine-mirroir--mcp%200.53.0-orange)](THIRD_PARTY_NOTICES.zh.md)
+[![license MIT](https://img.shields.io/badge/license-MIT-2ea44f)](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/LICENSE)
+[![engine mirroir-mcp 0.53.0](https://img.shields.io/badge/engine-mirroir--mcp%200.53.0-orange)](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/THIRD_PARTY_NOTICES.zh.md)
 
 **让 DeepSeek Harness 操作你的 iPhone。**
 
@@ -67,7 +67,7 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 | `iphone_app`        | App 切换器、Spotlight、强杀 App（`reset`）、重启镜像                             |
 | `iphone_clipboard`  | 通过通用剪贴板取手机上的精确文本（需接力）                                       |
 | `iphone_run`        | 一次调用重放多步流程                                                             |
-| `iphone_raw`        | 逃生舱：按名字调任意引擎工具，参数按已装引擎校验                                 |
+| `iphone_raw`        | 底层直通：按名字调任意引擎工具，参数按已装引擎校验                               |
 | `iphone_gesture`    | 长按、双击、拖拽、捏合、旋转、摇晃                                               |
 | `iphone_notes`      | 按 App 记一行备忘，下次会话还能读到                                              |
 | `iphone_listen`     | 把手机正在播放的声音转成文字                                                     |
@@ -122,9 +122,9 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 ## 文档
 
-- [架构与阅读指引](docs/zh/architecture.md) · [English](docs/architecture.md)
-- [参与开发](docs/zh/contributing.md) · [English](docs/contributing.md)
-- [第三方声明](THIRD_PARTY_NOTICES.zh.md)
+- [架构与阅读指引](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/docs/zh/architecture.md) · [English](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/docs/architecture.md)
+- [参与开发](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/docs/zh/contributing.md) · [English](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/docs/contributing.md)
+- [第三方声明](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/THIRD_PARTY_NOTICES.zh.md)
 - [问题与反馈](https://github.com/Cyberbolt/dsh-iphone-mirroring/issues)
 
 ## 开发
@@ -139,4 +139,4 @@ pnpm e2e             # 对着真引擎跑的只读联调
 ## 许可
 
 插件本体 MIT。引擎是 `mirroir-mcp` 0.53.0 的未修改再分发副本，Apache-2.0：其许可证文本随包放在
-`vendor/LICENSE.mirroir-mcp`，细节见 [THIRD_PARTY_NOTICES.zh.md](THIRD_PARTY_NOTICES.zh.md)。
+`vendor/LICENSE.mirroir-mcp`，细节见 [THIRD_PARTY_NOTICES.zh.md](https://github.com/Cyberbolt/dsh-iphone-mirroring/blob/main/THIRD_PARTY_NOTICES.zh.md)。
