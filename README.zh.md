@@ -24,7 +24,7 @@ macOS 权限）→ 指挥 DSH 操作 iPhone。
 2. 打开插件卡片，跑一遍健康检查。macOS 询问时，把**屏幕录制**和**辅助功能**授权给 DeepSeek Harness。
 3. 指挥 DSH 操作 iPhone。
 
-![](https://raw.githubusercontent.com/Cyberbolt/dsh-iphone-mirroring/main/docs/plugin-card.png)
+![](https://raw.githubusercontent.com/Cyberbolt/dsh-iphone-mirroring/main/docs/plugin-card.zh.png)
 
 命令行安装：
 
