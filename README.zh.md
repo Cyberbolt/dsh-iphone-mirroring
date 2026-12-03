@@ -82,6 +82,10 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 插件自带 `iphone-mirroring` 技能，它会教模型：先读屏、一次只做一个动作、读屏幕的变化、以屏幕上的语言为准。
 
+输入文字——以及按名字启动 App（本质是往 Spotlight 里输入）——都可能走 Mac 剪贴板，所以 iOS 可能盖上一层
+「允许粘贴」弹窗。插件会应答这个弹窗，并在判定粘贴落地前重读一遍屏幕。想彻底不再弹，在手机上给这个 App
+设一次：「设置 → 应用 → 该应用 → 从其他 App 粘贴 → 允许」。
+
 ## 配置
 
 有两个设置属于用户，直接在插件页里改（插件 → iPhone 镜像 → 这一行上的配置入口）：
@@ -90,38 +94,6 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 | --------------- | ----------- | ------------------------------------------------------- |
 | `approvals`     | `sensitive` | 哪些动作前走 DSH 审批弹窗：`sensitive` / `all` / `none` |
 | `advancedTools` | `false`     | 加上那 9 个可选工具                                     |
-
-保存走 DSH 的配置编辑器：它会把这些值按这一行的 `id` 写进你 profile 的 `cordis.patch.yml`，校验一遍，
-然后重启这一行，工具面和审批门随之重建。写被拒绝时（值被 home patch 或命令行覆盖），卡片会把原因显示出来，
-而不是假装存好了。
-
-### 高级覆盖
-
-这些调的是引擎进程或读屏回传，属于实现层的旋钮，不在页面上做控件。需要时在 profile 的
-`cordis.patch.yml` 里按同一个 `id` 覆盖：
-
-| 键               | 默认值   | 含义                                                |
-| ---------------- | -------- | --------------------------------------------------- |
-| `bin`            | —        | 你自己的引擎（路径或命令名），优先于随包内置的那份  |
-| `surface`        | `delta`  | 读屏回传方式：`delta` / `after` / `none`            |
-| `screenChars`    | `800`    | 可见文字行的字数上限                                |
-| `deltaMax`       | `8`      | 新增/消失条目的条数上限                             |
-| `pasteConsent`   | `auto`   | 是否自动应答 iOS 的「允许粘贴」：`auto` / `off`     |
-| `inputPath`      | `auto`   | 输入怎么送到手机：`auto` / `window` / `hid`（见下） |
-| `timeoutMs`      | `120000` | 单次引擎调用                                        |
-| `startTimeoutMs` | `20000`  | 握手                                                |
-| `maxRestarts`    | `3`      | 每分钟重启次数上限，超过就放弃                      |
-
-`inputPath` 是唯一有可见代价的配置。引擎有两条送输入的路：一条是按私有窗口服务器记录，把事件投给
-iPhone 镜像的窗口——你的前台应用不动、鼠标也不动；另一条走 HID，每个 macOS 都保证能送到，代价是这次调用
-期间 iPhone 镜像会被切到前台。在 macOS 26.6.1 + 引擎 0.53.0 上实测：窗口记录这条路点击、打字、启动应用和
-主屏翻页都有效，但往 Safari 页面或列表里滚动**完全不动**；同一下手势改走 HID，立刻就能滚。所以 `auto` 默认
-留在窗口记录上，只在真正要滚的调用里把引擎切到 HID（报告「没动」的 `iphone_swipe`、`iphone_scroll_to`、以及
-第一次拖动没动过的 `scroll: true` 页读），用完再切回来。`hid` 从一开始就走 HID，每次调用都付前台代价；
-`window` 永不离开窗口记录，也就放弃滚动。发生过切换的回包会写明。
-
-未知键只会警告；非法值会以支持的列表失败激活。从页面保存会保留你手写的高级覆盖。引擎查找顺序：`bin` →
-`MIRROIR_BIN` → `DSH_MIRROIR_BIN` → 随包内置的副本 → `~/.local/bin/mirroir-mcp` → `PATH`。
 
 ## 工作方式
 
@@ -142,65 +114,37 @@ iPhone 镜像的窗口——你的前台应用不动、鼠标也不动；另一�
 
 ## 排障
 
-先看插件卡片。它会写明当前用的是哪个引擎（内置的，还是你自己的）、显示并保存那两个设置、跑健康检查并给
-出每项的修法、重启引擎，以及在别的客户端也在操作这台手机时警告。
+先看插件卡片：它会写明当前用的是哪个引擎、跑健康检查，没通过的那一行自带修法。下面这三件事是卡片没法替你
+动手的。
 
 <details>
 <summary>卡片报某个 macOS 权限缺失</summary>
 
 两个权限都属于 **DeepSeek Harness**，不属于引擎二进制：macOS 把它们记在启动引擎的那个 App 上。去「系统
-设置 → 隐私与安全性」授权，重启 DeepSeek Harness，再跑一次健康检查。授权给旧副本的权限不会跟着新副本
+设置 → 隐私与安全性」授权，重启 DeepSeek Harness，再跑一次健康检查——授权给旧副本的权限不会跟着新副本
 走。
 
 </details>
 
 <details>
-<summary>屏幕不动，或回复说镜像已暂停</summary>
+<summary>面板说有另一个客户端在操作同一台手机</summary>
 
-手机正在被使用、Mac 锁屏、或镜像会话已结束时，iPhone 镜像会暂停。健康检查会以暂停横幅自己的措辞报
-`paused`，并给出它找到的修法。把手机放下（或锁屏）让会话恢复，再重试。`iphone_status` 带
-`deep: true` 能在会话里跑引擎自检。
+`mirroir` MCP 那一行和本插件都会拉起引擎，两个客户端操作同一台手机会互相抢焦点。只留一个写入者：把另一
+个引擎关掉（`cordis.patch.yml` 里的 `mirroir` 行，或者另一个 MCP 客户端），再重试。
 
 </details>
 
 <details>
 <summary>提示 "bundled engine: missing"</summary>
 
-说明这是没跑过 `pnpm vendor:engine` 的源码仓库。跑一下，或者用 `bin` 指向你自己的 `mirroir-mcp`。二进制
-是刻意不进仓库的。
+引擎本该随插件一起装上，所以装好的副本丢了就重装或更新插件来恢复；源码仓库里则由 `pnpm vendor:engine`
+生成。两种情况下都可以把 `bin` 指向你自己的 `mirroir-mcp`，引擎的固定版本与回退路径见
+[docs/zh/contributing.md](docs/zh/contributing.md)。二进制是刻意不进仓库的。
 
 </details>
 
-<details>
-<summary>点空了，或者点到了别的行</summary>
-
-`iphone_tap` 匹配的是 OCR 文本，点空时它会回报屏幕上实际有什么——这通常就是答案（翻译过的标签、只有图标
-的行、已经滚走的行）。目标没有可读文字时，从 `iphone_screen` 取坐标；如果是从截图上量的点，记得传
-`image_size`。
-
-</details>
-
-<details>
-<summary>有另一个客户端在操作同一台手机</summary>
-
-`mirroir` MCP 那一行和本插件都会拉起引擎，两个客户端操作同一台手机会互相抢焦点。面板检测到时会警告。去
-`cordis.patch.yml` 里把 MCP 那行关掉。
-
-</details>
-
-<details>
-<summary>手机上弹出「允许粘贴」，字却打不进去</summary>
-
-从 Mac 往 iPhone 应用里粘贴是跨设备行为，iOS 会盖一层系统弹窗（`「聚焦」想从「Cyberbolt」粘贴` /
-`"App" would like to paste from "Mac"`），不回答就什么也贴不进去。引擎用 Cmd+V 粘贴、靠 OCR 回读确认，
-所以未应答的弹窗看起来就是「粘贴失败」，而它给出的解释会怪到通用剪贴板头上。
-
-插件自己会应答这个弹窗：读屏 → 点允许按钮（先按文字，失败再按坐标）→ 再读屏 → 才判断粘贴是否落地。
-剪贴板刚写入时第一次粘贴也可能没到手机，所以打字调用发现屏上什么都没变会自己重试一次；只要屏幕上出现了
-文字，就以屏幕为准，不采信引擎的失败判断。把 `pasteConsent` 设为 `'off'` 可以让它不动手，此时失败信息会
-带上屏幕内容并指明该点哪个按钮。想彻底不再弹：iPhone 设置 → 应用 → 该应用 → 从其他 App 粘贴 → 允许。
-
-</details>
+还是没解决？带上插件卡片里的健康检查输出，开一个
+[issue](https://github.com/Cyberbolt/dsh-iphone-mirroring/issues)。
 
 ## 已知限制
 
@@ -208,7 +152,8 @@ iPhone 镜像的窗口——你的前台应用不动、鼠标也不动；另一�
 - macOS 窗口目标只能通过 `iphone_target` 和 `iphone_raw` 触及；有别的目标在前台时，精选工具会以
   `target-mismatch` 拒绝。
 - `iphone_clipboard` 需要两台设备都开接力，并且会覆盖两边的剪贴板。
-- 手机在用或 Mac 锁屏时镜像会暂停；回复会说明，模型被告知等你，而不是重试。
+- 手机在用或 Mac 锁屏时镜像会暂停；回复会说明，模型被告知等你，而不是重试。把手机放下（或锁屏）后，下一次
+  调用会恢复。
 
 ## 文档
 

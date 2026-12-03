@@ -86,6 +86,11 @@ across calls), `iphone_hold` (keys and mouse drags, held), `iphone_record`, `iph
 The plugin also ships an `iphone-mirroring` skill: it teaches the model to read the screen first, make
 one move at a time, read what changed, and follow the language the screen shows.
 
+Typing, and launching an app by name (it types into Spotlight), can go through the Mac pasteboard, so
+iOS may cover the app with an **Allow Paste** alert. The plugin answers that alert and re-reads the
+screen before deciding the paste landed. To stop the alert for good, allow pastes per app once: iPhone
+Settings → Apps → _the app_ → Paste from Other Apps → Allow.
+
 ## Configure
 
 Two settings belong to a user, and the plugin page edits them (Plugins → iPhone Mirroring → the row's
@@ -95,43 +100,6 @@ configure control):
 | --------------- | ----------- | --------------------------------------------------------------------------- |
 | `approvals`     | `sensitive` | which actions pause for a DSH approval prompt: `sensitive` / `all` / `none` |
 | `advancedTools` | `false`     | add the nine opt-in tools                                                   |
-
-Saving goes through DSH's configuration editor: it writes the values into your profile's
-`cordis.patch.yml` under the row's `id`, validates them, and restarts the row so the tool list and the
-approval gate are rebuilt. A rejected write (a home patch or a command-line overlay owns the value) shows
-the reason on the card instead of pretending it saved.
-
-### Advanced overrides
-
-These tune the engine process or the read-back rather than the product, so they are not controls on the
-page. Set them under the same `id` in your profile's `cordis.patch.yml` when you need to:
-
-| Key              | Default  | Meaning                                                                        |
-| ---------------- | -------- | ------------------------------------------------------------------------------ |
-| `bin`            | —        | your own engine (path or command name), takes precedence over the bundled copy |
-| `surface`        | `delta`  | screen read-back: `delta` / `after` / `none`                                   |
-| `screenChars`    | `800`    | cap for the visible-text line                                                  |
-| `deltaMax`       | `8`      | cap for added/removed entries                                                  |
-| `pasteConsent`   | `auto`   | answer the iPhone's paste-permission prompt: `auto` / `off`                    |
-| `inputPath`      | `auto`   | how input reaches the phone: `auto` / `window` / `hid` (see below)             |
-| `timeoutMs`      | `120000` | one engine call                                                                |
-| `startTimeoutMs` | `20000`  | handshake                                                                      |
-| `maxRestarts`    | `3`      | restarts per minute before the engine stops trying                             |
-
-`inputPath` is the one setting with a visible cost. The engine can post input to iPhone Mirroring's
-window by a private window-server record — the user's front app stays in front and their pointer never
-moves — or send it as HID, the path every macOS delivers, which brings iPhone Mirroring to the front for
-the call. Measured on macOS 26.6.1 with engine 0.53.0: the window path lands taps, typing, launching and
-Home-Screen paging, but a scroll into a Safari page or a list moves nothing at all, while the same
-gesture on HID scrolls it at once. So `auto` keeps the window path and switches the engine to HID for
-the calls that scroll (`iphone_swipe` that reports no movement, `iphone_scroll_to`, a `scroll: true`
-page read whose first drag moved nothing), then switches back. `hid` starts there and pays the focus
-cost on every call; `window` never leaves the window path and loses scrolling. A reply that had to
-switch says so.
-
-Unknown keys only warn; an invalid value fails activation with the supported list. A save from the page
-keeps any advanced override you set by hand. Engine lookup order:
-`bin` → `MIRROIR_BIN` → `DSH_MIRROIR_BIN` → the bundled copy → `~/.local/bin/mirroir-mcp` → `PATH`.
 
 ## How it works
 
@@ -155,73 +123,40 @@ keeps any advanced override you set by hand. Engine lookup order:
 
 ## Troubleshooting
 
-Start on the plugin card. It names the engine in use (bundled or yours), shows and saves the two
-settings, runs the health checks with the fix for each failure, restarts the engine, and warns when
-another client is driving the phone.
+Start on the plugin card: it names the engine in use, runs the health checks, and every failing line
+carries its own fix. These three are the ones the card cannot carry out for you.
 
 <details>
 <summary>The card reports a missing macOS permission</summary>
 
 Both permissions belong to **DeepSeek Harness**, not to the engine binary: macOS attributes them to the
 app that spawns the engine. Grant them in System Settings → Privacy & Security, restart DeepSeek
-Harness, then run the health checks again. A permission granted to an earlier copy of the app does not
-follow the new one.
+Harness, then run the health checks again — a grant made to an earlier copy of the app does not follow
+the new one.
 
 </details>
 
 <details>
-<summary>The screen is stuck, or the reply says mirroring is paused</summary>
+<summary>The panel says another client is driving the phone</summary>
 
-iPhone Mirroring pauses while the phone is in use, while the Mac is locked, or after the session ended.
-The health check reports `paused` with the banner's own wording and the fix it found. Put the phone
-down (or lock it) so the session can resume, then retry. `iphone_status` with `deep: true` runs the
-engine's health check from the session instead.
+The `mirroir` MCP row and this plugin both spawn an engine, and two clients on one phone fight over
+focus. Keep one writer: turn the other engine off — the `mirroir` row in `cordis.patch.yml`, or the
+other MCP client — and retry.
 
 </details>
 
 <details>
 <summary>"bundled engine: missing"</summary>
 
-A source checkout that never ran `pnpm vendor:engine`. Run it, or point `bin` at your own
-`mirroir-mcp`. The binary is deliberately not committed.
+The engine ships inside the plugin, so an installed copy that lost it is restored by reinstalling or
+updating the plugin. A source checkout builds the copy with `pnpm vendor:engine`; either way `bin` can
+point at your own `mirroir-mcp`, and [docs/contributing.md](docs/contributing.md) has the pin and the
+fallbacks. The binary is deliberately not committed.
 
 </details>
 
-<details>
-<summary>A tap missed, or landed on the wrong row</summary>
-
-`iphone_tap` matches OCR text, and a miss reports the text that is actually on the screen — usually the
-answer (a translated label, an icon-only row, a row that scrolled away). Take coordinates from
-`iphone_screen` for a target with no readable text, or pass `image_size` when you read a point off a
-screenshot.
-
-</details>
-
-<details>
-<summary>Another client is driving the phone</summary>
-
-The `mirroir` MCP row and this plugin both spawn an engine, and two clients on one phone fight over
-focus. The panel warns when it sees one. Turn the MCP row off in `cordis.patch.yml`.
-
-</details>
-
-<details>
-<summary>The phone shows "Allow Paste" and nothing gets typed</summary>
-
-Pasting from the Mac into an iOS app crosses device boundaries, so iOS covers the app with a system
-alert (`"App" wants to paste from "Mac"` / `「App」想从「Mac」粘贴`) and blocks the paste until it is
-answered. The engine pastes with Cmd+V and verifies by OCR, so an unanswered alert looks exactly like a
-failed paste, and its error blames Universal Clipboard.
-
-The plugin answers that alert itself: it reads the screen, taps the allow button (by its label, then by
-its point), re-reads the screen, and only then decides whether the paste landed. The first paste after a
-clipboard write can also miss while the phone catches up, so a typing call that sees nothing on screen
-retries once, and a screen that shows the text wins over the engine's verdict. Set
-`pasteConsent: 'off'` to keep it from tapping; the failure then carries the screen and names the button
-to press. To stop the alert for good, allow pastes per app: iPhone Settings → Apps → _the app_ →
-Paste from Other Apps → Allow.
-
-</details>
+Still stuck? Open [an issue](https://github.com/Cyberbolt/dsh-iphone-mirroring/issues) with the
+health-check output from the plugin card.
 
 ## Limits
 
@@ -230,7 +165,8 @@ Paste from Other Apps → Allow.
   refuse with `target-mismatch` while another target is active.
 - `iphone_clipboard` needs Handoff on both devices and overwrites the clipboard on both sides.
 - iPhone Mirroring pauses while the phone is in use or the Mac is locked; the reply says so and the
-  model is told to wait for you instead of retrying.
+  model is told to wait for you instead of retrying. Leave the phone idle (or lock it) and the next
+  call resumes.
 
 ## Documentation
 

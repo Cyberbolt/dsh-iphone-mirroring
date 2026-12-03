@@ -389,6 +389,20 @@ Three of them are retried rather than described, because the retry is the same a
   reads the window size from the engine's own orientation report and scrolls up by hand, a screen at a
   time, until the content stops moving, then says how far it got.
 
+### The paste alert the engine cannot see
+
+Typing, `iphone_launch` by name, a `type:` step in `iphone_run` and Cmd+V all put Mac pasteboard content
+on the phone, and iOS covers the app with its paste-permission alert until someone answers it. The
+engine knows nothing about that alert: it polls the screen for the pasted run and reports a failure that
+blames Universal Clipboard and Handoff. `src/tools/consent.ts` recognises the alert from a
+`describe_screen` listing — a whole-label match on a known allow button (so `不允许粘贴` is never read
+as `允许粘贴`), corroborated by a deny label or a title fragment on the same screen — and the call taps
+the allow button by its label, falls back to its point, and re-reads the screen before deciding. A
+prompt left over from an earlier call is answered before the action, so the action lands on the app and
+not on the alert. A `type_text` that saw nothing is replayed once, because nothing landed and nothing
+can duplicate; screen evidence outranks the engine's verdict. `pasteConsent: 'off'` turns the tapping
+off, and the failure then carries the screen and names the button to press.
+
 ### Measured: one article, three runs
 
 The same request — "open WeChat, go to 公众号, read the first article it is showing and tell me what it
