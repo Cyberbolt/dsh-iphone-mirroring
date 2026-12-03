@@ -67,23 +67,17 @@ pnpm vendor:engine   # 下载固定版本的引擎到 vendor/ 并校验
 同一个 job 接着给该版本打 tag、发 GitHub Release：
 
 - tag 与标题是 `v<version>`，notes 由上一次 release 之后合并的 PR 自动生成；
-- tag 通过 Git References API 创建，指向 npm 为该版本记录的提交（`gitHead`）；刚发完包时 registry 还没
-  吐出这个字段，退回用工作流自己的提交；
+- tag 打在本次 run 所在的提交上（默认分支末端）；补旧版本的重跑会打在它启动时的提交上，npm 的
+  `gitHead` 仍是「包是用哪个提交构建的」的记录；
 - 带后缀的版本（如 `0.8.0-rc.1`）标成 prerelease。
 
-tag 刻意不走 `gh release create --target`：当被 tagging 的提交里 `.github/workflows/` 与默认分支末端不一致
-时，Releases API 会索要 `workflows` scope，而 `GITHUB_TOKEN` 拿不到它（只有 PAT 和 App token 有），于是回
-`HTTP 403: Resource not accessible by integration`。走 API 建 ref 不是 receive-pack push，`contents: write`
-就够，随后的 release 复用这个已存在的 tag。
+tag 刻意不打在 npm 的 `gitHead` 提交上。Releases API 会为 `--target` 指定的提交生成 tag，而当那个提交的
+`.github/workflows/` 与默认分支末端不一致时，它会索要 `workflows` scope —— 这个 scope 只有 PAT 和 App
+token 有，`GITHUB_TOKEN` 永远拿不到，请求会回 `HTTP 403: Resource not accessible by integration`；同一个
+检查对 `git/refs` 建 ref、对 git push tag 也一样生效。打在末端只需要 `contents: write`。
 
 这一步是幂等的，并且在 npm 上已经有该版本时也会跑：所以重跑工作流能补上漏掉的 tag 或 Release，而没改版本的
-合并也会保证当前版本的 Release 存在。若 tag 已指向别的提交，则这次 run 直接失败，而不是重新打 tag。
-
-仓库必须放行这个 job 要的写权限：**Settings → Actions → General → Workflow permissions** 要设成
-"Read and write"。工作流里的 `permissions:` 只能收窄这个默认值，不能放宽；在 read 默认下，
-`gh release create`、`git/refs` 这类写操作一律被拒成
-`HTTP 403: Resource not accessible by integration`，文件里写什么权限都没用。重跑沿用它所重放的那次
-run 的权限快照，所以改完设置只有下一次 push 到 `main` 才生效。
+合并也会保证当前版本的 Release 存在。
 
 所以一次发布是：改 `package.json` 版本 → 合进 `main` → 盯一眼工作流。这次 run 会把该版本发到 npm，并在
 GitHub 上发布 `v<version>`；两者都在时重跑什么都不会改。
