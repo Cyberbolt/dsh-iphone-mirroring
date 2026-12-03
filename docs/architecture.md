@@ -413,9 +413,9 @@ the bundle patch and the only controls on the plugin card.
 
 The other nine tune the engine process or the read-back (`bin`, `surface`, `screenChars`, `deltaMax`,
 `pasteConsent`, `inputPath`, `timeoutMs`, `startTimeoutMs`, `maxRestarts`). They stay accepted so a
-developer can escape a bad default, and the card shows their effective values read-only, but they are not
-part of the product's configuration UI: as controls they would move YAML complexity into a settings page
-without telling the user anything they need to run the phone.
+developer can escape a bad default, but they are not part of the product's configuration UI: as controls
+they would move YAML complexity into a settings page without telling the user anything they need to run
+the phone.
 
 Writes go through the host's configuration editor — `ctx.get('configEditor').edit(entry, change)` with
 `entry` from `ctx.fiber` — never through this plugin reading and rewriting the profile patch. Because the

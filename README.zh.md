@@ -93,7 +93,7 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 保存走 DSH 的配置编辑器：它会把这些值按这一行的 `id` 写进你 profile 的 `cordis.patch.yml`，校验一遍，
 然后重启这一行，工具面和审批门随之重建。写被拒绝时（值被 home patch 或命令行覆盖），卡片会把原因显示出来，
-而不是假装存好了。卡片同时以只读方式列出下面这些高级取值，不隐藏实际在跑什么。
+而不是假装存好了。
 
 ### 高级覆盖
 

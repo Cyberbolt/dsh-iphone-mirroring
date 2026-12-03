@@ -99,8 +99,7 @@ configure control):
 Saving goes through DSH's configuration editor: it writes the values into your profile's
 `cordis.patch.yml` under the row's `id`, validates them, and restarts the row so the tool list and the
 approval gate are rebuilt. A rejected write (a home patch or a command-line overlay owns the value) shows
-the reason on the card instead of pretending it saved. The card also lists the advanced values below
-read-only, so it never hides what is actually running.
+the reason on the card instead of pretending it saved.
 
 ### Advanced overrides
 

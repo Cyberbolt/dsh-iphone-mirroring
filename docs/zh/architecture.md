@@ -323,7 +323,7 @@ chrome 丢掉，而不是当成「一行放四个栏目」报上去。
 
 其余 9 个调的是引擎进程或读屏回传（`bin`、`surface`、`screenChars`、`deltaMax`、`pasteConsent`、
 `inputPath`、`timeoutMs`、`startTimeoutMs`、`maxRestarts`）。它们仍被接受，方便开发者绕过一个不合适的
-默认值，卡片也会以只读方式展示它们的生效值；但它们不属于产品的配置界面——做成控件只会把 YAML 的复杂度搬进
+默认值；但它们不属于产品的配置界面——做成控件只会把 YAML 的复杂度搬进
 设置页，却没说清用户为了用这台手机需要知道什么。
 
 写入只走宿主的配置编辑器（`ctx.get('configEditor').edit(entry, change)`，`entry` 来自 `ctx.fiber`），

@@ -38,22 +38,6 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-iphone-mirroring';
     const ROUTE = '/dsh-iphone-mirroring/panel';
 
-    /**
-     * The advanced overrides: tuning for the engine and the read-back, not
-     * settings a user needs to make. They stay in cordis.patch.yml and are shown
-     * read-only so the card never hides what is actually running.
-     */
-    const ADVANCED_KEYS = [
-      'surface',
-      'screenChars',
-      'deltaMax',
-      'pasteConsent',
-      'inputPath',
-      'timeoutMs',
-      'startTimeoutMs',
-      'maxRestarts',
-    ];
-
     const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
     const en = {
@@ -123,8 +107,6 @@ window.__ModuleLoader__.load({
       configUnconfirmed: 'the plugin did not report the new value in time',
       configUnwritable:
         'This profile cannot save plugin settings here. Set `approvals` or `advancedTools` under the same `id` in cordis.patch.yml, then restart DeepSeek Harness.',
-      configEffectiveTitle: 'Advanced values (read-only)',
-      configEffectiveHint: 'Set these in cordis.patch.yml; the plugin README lists them.',
       doctorTitle: 'Health checks',
       doctorRun: 'Run checks',
       doctorRunning: 'Running…',
@@ -208,8 +190,6 @@ window.__ModuleLoader__.load({
       configUnconfirmed: '插件没能在预期时间内报出新值',
       configUnwritable:
         '这个 profile 不能在这里保存插件设置。请在 cordis.patch.yml 里按同一个 `id` 设置 `approvals` 或 `advancedTools`，然后重启 DeepSeek Harness。',
-      configEffectiveTitle: '高级取值（只读）',
-      configEffectiveHint: '这些在 cordis.patch.yml 里设置，含义见插件 README。',
       doctorTitle: '健康检查',
       doctorRun: '运行检查',
       doctorRunning: '正在检查…',
@@ -490,19 +470,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function advancedCard(config, t) {
-      const lines = ADVANCED_KEYS.filter((key) => config[key] !== undefined).map(
-        (key) => key + ': ' + String(config[key]),
-      );
-      return h(
-        'details',
-        { className: 'dsh-im-card' },
-        h('summary', { className: 'dsh-im-title' }, t('configEffectiveTitle')),
-        h('div', { className: 'dsh-im-log' }, lines.join('\n')),
-        h('p', { className: 'dsh-im-hint' }, t('configEffectiveHint')),
-      );
-    }
-
     /**
      * The two settings a user owns, saved through the Host's configuration
      * editor. The write restarts this plugin row before the editor resolves, so
@@ -629,7 +596,6 @@ window.__ModuleLoader__.load({
             )
           : null,
         note ? h('div', { className: 'dsh-im-note', 'data-tone': note.tone }, note.text) : null,
-        advancedCard(config, t),
       );
     }
 
