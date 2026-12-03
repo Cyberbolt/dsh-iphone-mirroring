@@ -33,6 +33,13 @@ on:
 # OIDC trusted publishing: id-token is what npm exchanges for a short-lived
 # credential bound to this repository and this workflow filename. contents is
 # needed to create the version tag and the GitHub release.
+#
+# The repository must also allow that write: Settings -> Actions -> General ->
+# Workflow permissions has to be "Read and write". This block can narrow the
+# repository default but not widen it, and with the read default every write is
+# refused as `HTTP 403: Resource not accessible by integration` whatever this
+# file asks for. A re-run keeps the permission snapshot of the run it replays,
+# so flipping the setting only helps the next push.
 permissions:
   id-token: write
   contents: write
