@@ -13,6 +13,8 @@
  *   - `ctx.attachments.saveImages` — @deepseek-ai/dsh-attachment
  *   - `ctx.skills.register(registration)` — @deepseek-ai/dsh-skill src/index.ts
  *   - `ctx.webServer.register({ kind: 'exact', path, handler })` — @deepseek-ai/dsh-host-webserver
+ *   - `ctx.fiber.entry` — @deepseek-ai/cordis-plugin-loader src/index.ts
+ *   - `ctx.get('configEditor').edit(entry, change)` — @deepseek-ai/dsh-config-editor src/index.ts
  *   - `ctx.effect` / `ctx.inject` / `ctx.get` / `ctx.on` — @deepseek-ai/cordis
  */
 
@@ -184,11 +186,33 @@ export interface WebServerService {
 }
 
 /**
+ * The profile configuration writer (`ctx.get('configEditor')`).
+ *
+ * `change` derives the row's complete raw config from the current entry and the
+ * layer beneath the profile override; the editor validates it, serializes the
+ * write with other profile changes and reconciles the Loader entry. `entries()`
+ * lists the rows the profile patch can address, and is what tells this plugin
+ * whether its own row can be saved from the panel.
+ */
+export interface ConfigEditorService {
+  edit(
+    entry: unknown,
+    change: (
+      current: Record<string, unknown>,
+      inherited: Record<string, unknown>,
+    ) => Record<string, unknown>,
+  ): Promise<void>;
+  entries(): readonly unknown[];
+}
+
+/**
  * The Cordis context a Host plugin row receives. Only the members this plugin
  * uses are declared; everything else stays untyped on purpose.
  */
 export interface DshContext {
   readonly tools: { register(definition: ToolDefinition, options?: object): () => void };
+  /** This row's Loader entry, and through it the profile's configuration writer. */
+  readonly fiber: { readonly entry?: unknown };
   get(name: string): unknown;
   effect(callback: () => (() => void) | void, label?: string): () => void;
   inject(names: string[], callback: (sub: DshContext) => void): void;

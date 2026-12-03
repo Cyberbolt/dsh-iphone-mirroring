@@ -38,7 +38,8 @@ import { selectSpecs } from '../tools/specs.js';
 import { TargetGuard } from '../tools/target.js';
 import { createLogger, type Logger } from '../util/log.js';
 import { registerApprovalGuard } from './approvals.js';
-import { describeConfig, resolveConfig, type PluginConfig } from './config.js';
+import { describeConfig, resolveConfig, type ConfigPatch, type PluginConfig } from './config.js';
+import { canWriteConfig, saveUserConfig } from './config-write.js';
 import {
   adaptDoctorForBundled,
   runDoctor,
@@ -285,6 +286,10 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
     peers: await peers(),
     engine: engine.snapshot(),
     config: describeConfig(config),
+    // Read on every poll: the configuration editor can appear after this row
+    // (it is another entry in the same profile) and a row's addressability can
+    // change with the profile, so neither is cached at activation.
+    configWritable: canWriteConfig(ctx),
     installHints: installHints(),
     log: logger.recent(20),
     checkedAt: Date.now(),
@@ -338,6 +343,14 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
     return engine.health();
   };
 
+  const saveConfig = async (patch: ConfigPatch): Promise<void> => {
+    await saveUserConfig(ctx, patch);
+    // Reaching here means the profile accepted the write; the editor has
+    // already restarted this row, so this is the only trace in the old
+    // instance's log.
+    logger.info(`settings saved from the panel: ${Object.keys(patch).join(', ')}`);
+  };
+
   ctx.inject(['webServer'], (sub) => {
     const server = sub.get('webServer');
     if (!isWebServer(server)) {
@@ -352,6 +365,7 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
         restart,
         probe,
         copyInstall,
+        saveConfig,
       },
       logger,
     });

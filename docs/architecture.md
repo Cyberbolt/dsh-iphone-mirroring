@@ -405,12 +405,30 @@ accounts at the top with the timestamps of the cards below it, so text alone did
 "2 hours ago" belonged to. It took one `iphone_screenshot` to settle that. Text recognition is the
 remaining rough edge, and a screenshot is the answer this plugin already points at.
 
+## Configuration surface
+
+The row accepts eleven keys, but only two are decisions a user has to make: `approvals` (what may pause
+for a confirmation) and `advancedTools` (how much tool surface the model sees). They are the only keys in
+the bundle patch and the only controls on the plugin card.
+
+The other nine tune the engine process or the read-back (`bin`, `surface`, `screenChars`, `deltaMax`,
+`pasteConsent`, `inputPath`, `timeoutMs`, `startTimeoutMs`, `maxRestarts`). They stay accepted so a
+developer can escape a bad default, and the card shows their effective values read-only, but they are not
+part of the product's configuration UI: as controls they would move YAML complexity into a settings page
+without telling the user anything they need to run the phone.
+
+Writes go through the host's configuration editor — `ctx.get('configEditor').edit(entry, change)` with
+`entry` from `ctx.fiber` — never through this plugin reading and rewriting the profile patch. Because the
+bundle patch declares only the two user keys, a save writes those plus any advanced override the user set
+by hand, so a later change to an internal default still reaches an install that used the card.
+
 ## Approvals
 
 The plugin does not prompt. It answers `tools/pre-execute` with `{ kind: 'ask' }` for the calls its
 configuration marks as risky, and the host applies the session policy (`ask` → configured answerers,
 fail closed when none exist; `never` → deterministic rejection), audits both outcomes, and renders the
-prompt. `approvals: sensitive | all | none` decides which tools ask; read-only tools never do.
+prompt. `approvals: sensitive | all | none` decides which tools ask; read-only tools never do. It is set
+on the plugin card, and a save restarts the row, which rebuilds the registration-time gate.
 
 | `approvals`           | Asks for                                                                                                                                                           |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -447,15 +465,18 @@ cached for a minute because the card polls every five seconds.
 `webServer.register({ kind: 'exact', path: '/dsh-iphone-mirroring/panel', handler })` serves JSON to
 the plugin card. The handler refuses anything that is not a loopback peer with a loopback `Host`, and
 a cross-site `Origin`; POST bodies must be JSON under 4 KiB. Actions are limited to: run `doctor`,
-probe the connection, restart the engine, copy the install command. The state it returns adds the
-bundled engine's status and the peer scan to what the engine reports.
+probe the connection, restart the engine, copy the install command, and save the two user settings. The
+save action validates the patch itself (only `approvals` and `advancedTools`), hands it to the
+configuration editor, and returns the editor's refusal verbatim; it never writes the profile patch and
+never reports success it did not get. The state it returns adds the bundled engine's status, the peer
+scan and `configWritable` to what the engine reports.
 
 ## Host contracts
 
 `src/dsh/contracts.ts` mirrors the DSH shapes this plugin uses (tool definitions, `tools/pre-execute`,
-attachments, skills, web routes, `ctx.effect`/`inject`/`get`/`on`), verified against DSH 0.2.2-rc.5.
-Keeping them local is what makes the plugin dependency-free: a linked checkout installs and runs
-without `node_modules`.
+attachments, skills, web routes, `ctx.fiber.entry`, `configEditor.edit`,
+`ctx.effect`/`inject`/`get`/`on`), verified against DSH 0.2.2-rc.5. Keeping them local is what makes the
+plugin dependency-free: a linked checkout installs and runs without `node_modules`.
 
 ## Drift
 

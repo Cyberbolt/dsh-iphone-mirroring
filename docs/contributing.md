@@ -35,15 +35,15 @@ engine, the patch file, Apple Silicon). When it fails, the message names the fil
 
 ## Layout
 
-| Path          | What lives there                                                                       |
-| ------------- | -------------------------------------------------------------------------------------- |
-| `src/engine/` | the child process: binary lookup, NDJSON JSON-RPC, restarts, result and error shapes   |
-| `src/tools/`  | tool specs, the curated core set, the advanced set, read-back and the target guard     |
-| `src/plugin/` | activation, config resolution, approvals, the skill manual, the panel route and doctor |
-| `client/`     | the browser bundle for the plugin card                                                 |
-| `locale/`     | `en.json` and `zh.json`; the two files must keep exactly the same keys                 |
-| `docs/`       | architecture and this page, each with a Chinese copy under `docs/zh/`                  |
-| `scripts/`    | vendoring, upstream sync, the package check, and the live e2e run                      |
+| Path          | What lives there                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `src/engine/` | the child process: binary lookup, NDJSON JSON-RPC, restarts, result and error shapes                          |
+| `src/tools/`  | tool specs, the curated core set, the advanced set, read-back and the target guard                            |
+| `src/plugin/` | activation, config resolution and the settings write, approvals, the skill manual, the panel route and doctor |
+| `client/`     | the browser bundle for the plugin card                                                                        |
+| `locale/`     | `en.json` and `zh.json`; the two files must keep exactly the same keys                                        |
+| `docs/`       | architecture and this page, each with a Chinese copy under `docs/zh/`                                         |
+| `scripts/`    | vendoring, upstream sync, the package check, and the live e2e run                                             |
 
 ## The engine pin
 

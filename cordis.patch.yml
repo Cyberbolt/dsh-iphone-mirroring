@@ -1,22 +1,21 @@
 # Bundle patch for dsh-iphone-mirroring.
 #
 # One Host row registers the iphone_* tools, the approval guard, the
-# `iphone-mirroring` skill and the panel route. The values below are the
-# defaults except that they are written out: override any of them under the
-# same `id` in the profile's own cordis.patch.yml (the user's layer wins).
+# `iphone-mirroring` skill and the panel route.
 #
-# `bin` is not listed because it has no default: the plugin runs the engine it
-# ships in vendor/ and only looks elsewhere when `bin`, MIRROIR_BIN or
-# DSH_MIRROIR_BIN names another one.
+# Only the two settings a user owns are written out here: the plugin page edits
+# them, and the host's configuration editor persists them into the profile's own
+# cordis.patch.yml. Everything else (`bin`, `surface`, `screenChars`, `deltaMax`,
+# `pasteConsent`, `inputPath`, `timeoutMs`, `startTimeoutMs`, `maxRestarts`) is an
+# advanced override: it defaults in code, and setting it under the same `id` in
+# the profile patch still overrides that default.
+#
+# `bin` is the escape hatch with no default: the plugin runs the engine it ships
+# in vendor/ and only looks elsewhere when `bin`, MIRROIR_BIN or DSH_MIRROIR_BIN
+# names another one.
 - insert:
     - id: iphone-mirroring
       name: 'dsh-iphone-mirroring'
       config:
-        surface: delta # screen read-back after an action: delta | after | none
         approvals: sensitive # ask before risky actions: sensitive | all | none
         advancedTools: false # add the 9 opt-in tools (gesture, touch, hold, record, measure, target, notes, listen, network)
-        screenChars: 800
-        deltaMax: 8
-        timeoutMs: 120000
-        startTimeoutMs: 20000
-        maxRestarts: 3

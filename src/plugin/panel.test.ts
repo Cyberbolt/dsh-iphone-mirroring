@@ -8,6 +8,7 @@ import {
   PANEL_PATH,
   createPanelRoute,
   isTrustedRequest,
+  type PanelActions,
   type PanelOptions,
   type PanelState,
 } from './panel.js';
@@ -39,6 +40,7 @@ function state(overrides: Partial<PanelState> = {}): PanelState {
     peers: [],
     engine: ENGINE,
     config: { surface: 'delta' },
+    configWritable: true,
     installHints: ['brew install jfarcand/tap/mirroir-mcp'],
     log: [],
     checkedAt: 0,
@@ -53,27 +55,35 @@ interface Harness {
   readonly actions: string[];
 }
 
+/** The panel's actions, recording each call (and the saved patch, as JSON). */
+function recorder(sink: string[]): PanelActions {
+  return {
+    doctor: async () => {
+      sink.push('doctor');
+      return DOCTOR;
+    },
+    restart: async () => {
+      sink.push('restart');
+    },
+    probe: async () => {
+      sink.push('probe');
+      return { ok: true, text: 'Connected' };
+    },
+    copyInstall: async () => {
+      sink.push('copyInstall');
+    },
+    saveConfig: async (patch) => {
+      sink.push(`saveConfig:${JSON.stringify(patch)}`);
+    },
+  };
+}
+
 function harness(overrides: Partial<PanelOptions> = {}): Harness {
   const actions: string[] = [];
   const options: PanelOptions = {
     getOrigin: () => 'http://127.0.0.1:52357',
     state: async () => state(),
-    actions: {
-      doctor: async () => {
-        actions.push('doctor');
-        return DOCTOR;
-      },
-      restart: async () => {
-        actions.push('restart');
-      },
-      probe: async () => {
-        actions.push('probe');
-        return { ok: true, text: 'Connected' };
-      },
-      copyInstall: async () => {
-        actions.push('copyInstall');
-      },
-    },
+    actions: recorder(actions),
     logger,
     ...overrides,
   };
@@ -244,11 +254,54 @@ describe('panel route', () => {
         },
         probe: async () => ({ ok: false }),
         copyInstall: async () => undefined,
+        saveConfig: async () => undefined,
       },
     });
     const response = await call(options, postRequest({ action: 'restart' }));
     expect(response.status).toBe(200);
     expect(response.body['actionError']).toContain('engine refused');
+  });
+
+  it('saves the two user settings and nothing else', async () => {
+    const { options, actions } = harness();
+    const response = await call(
+      options,
+      postRequest({ action: 'saveConfig', approvals: 'all', advancedTools: true }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ saved: true });
+    expect(actions).toEqual(['saveConfig:{"approvals":"all","advancedTools":true}']);
+  });
+
+  it('refuses a setting the page does not own', async () => {
+    const { options, actions } = harness();
+    const surface = await call(options, postRequest({ action: 'saveConfig', surface: 'none' }));
+    expect(surface.status).toBe(400);
+    expect(surface.body['error']).toContain('unknown setting `surface`');
+    const empty = await call(options, postRequest({ action: 'saveConfig' }));
+    expect(empty.status).toBe(400);
+    expect(empty.body['error']).toContain('no setting to save');
+    expect(actions).toEqual([]);
+  });
+
+  it('returns a rejected write as an error instead of pretending it saved', async () => {
+    const { options } = harness({
+      actions: {
+        ...recorder([]),
+        saveConfig: async () => {
+          throw new Error('overridden by a home patch');
+        },
+      },
+    });
+    const response = await call(options, postRequest({ action: 'saveConfig', approvals: 'none' }));
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ actionError: 'overridden by a home patch' });
+  });
+
+  it('reports whether the profile can save at all', async () => {
+    const { options } = harness({ state: async () => state({ configWritable: false }) });
+    const response = await call(options, getRequest());
+    expect(response.body['configWritable']).toBe(false);
   });
 
   it('refuses untrusted requests and other methods', async () => {

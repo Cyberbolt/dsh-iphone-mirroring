@@ -38,6 +38,24 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-iphone-mirroring';
     const ROUTE = '/dsh-iphone-mirroring/panel';
 
+    /**
+     * The advanced overrides: tuning for the engine and the read-back, not
+     * settings a user needs to make. They stay in cordis.patch.yml and are shown
+     * read-only so the card never hides what is actually running.
+     */
+    const ADVANCED_KEYS = [
+      'surface',
+      'screenChars',
+      'deltaMax',
+      'pasteConsent',
+      'inputPath',
+      'timeoutMs',
+      'startTimeoutMs',
+      'maxRestarts',
+    ];
+
+    const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
     const en = {
       title: 'iPhone Mirroring',
       loading: 'Reading plugin state…',
@@ -86,11 +104,27 @@ window.__ModuleLoader__.load({
       engineLastError: 'last error: %v',
       concurrency:
         'Another client runs this same engine path too (for example an MCP row). Two writers can fight over the phone; disable one of them.',
-      configTitle: 'Configuration',
-      configSurface: 'surface: %v',
-      configApprovals: 'approvals: %v',
-      configAdvanced: 'advanced tools: %v',
-      configHint: 'Change these in cordis.patch.yml (see the plugin README).',
+      configTitle: 'Settings',
+      configIntro:
+        'These two settings are yours. Saving writes them to this profile’s cordis.patch.yml and restarts this plugin, so the tools and the approval gate are rebuilt.',
+      configApprovals: 'Approvals',
+      configApprovalsSensitive: 'Ask before risky actions (sensitive)',
+      configApprovalsAll: 'Ask before every change (all)',
+      configApprovalsNone: 'Never ask (none)',
+      configApprovalsHint:
+        'Read-only calls never ask. “all” covers every action that changes the phone; “none” leaves the engine’s own permissions as the only gate.',
+      configAdvancedTools: 'Advanced tools',
+      configAdvancedToolsHint:
+        'Adds the nine opt-in tools: gesture, touch, hold, record, measure, target, notes, listen, network. They add schema to every request.',
+      configSave: 'Save',
+      configSaving: 'Saving…',
+      configSaved: 'Saved. This plugin row restarted with the new settings.',
+      configFailed: 'That did not save: %v',
+      configUnconfirmed: 'the plugin did not report the new value in time',
+      configUnwritable:
+        'This profile cannot save plugin settings here. Set `approvals` or `advancedTools` under the same `id` in cordis.patch.yml, then restart DeepSeek Harness.',
+      configEffectiveTitle: 'Advanced values (read-only)',
+      configEffectiveHint: 'Set these in cordis.patch.yml; the plugin README lists them.',
       doctorTitle: 'Health checks',
       doctorRun: 'Run checks',
       doctorRunning: 'Running…',
@@ -155,11 +189,27 @@ window.__ModuleLoader__.load({
       engineRestarts: '最近一分钟重启 %n 次',
       engineLastError: '上次错误：%v',
       concurrency: '还有另一个客户端在用同一个引擎路径（例如 MCP 行）。两个写手会抢同一台手机，关掉其中一个。',
-      configTitle: '配置',
-      configSurface: '回读：%v',
-      configApprovals: '审批：%v',
-      configAdvanced: '高级工具：%v',
-      configHint: '在 cordis.patch.yml 里改这些（见插件 README）。',
+      configTitle: '设置',
+      configIntro:
+        '这两个设置属于你。保存会写进这个 profile 的 cordis.patch.yml，并重启这个插件，工具面和审批门随之重建。',
+      configApprovals: '审批',
+      configApprovalsSensitive: '有风险的动作前询问（sensitive）',
+      configApprovalsAll: '每次改动都询问（all）',
+      configApprovalsNone: '从不询问（none）',
+      configApprovalsHint:
+        '只读调用永远不问。`all` 覆盖所有会改动手机的动作；`none` 只剩引擎自己的权限配置这一道闸。',
+      configAdvancedTools: '高级工具',
+      configAdvancedToolsHint:
+        '再加上那 9 个可选工具：手势、触控、长按、录制、测量、定位、备忘、监听、网络。它们会给每次请求增加 schema。',
+      configSave: '保存',
+      configSaving: '正在保存…',
+      configSaved: '已保存。这个插件行已按新设置重启。',
+      configFailed: '没有保存成功：%v',
+      configUnconfirmed: '插件没能在预期时间内报出新值',
+      configUnwritable:
+        '这个 profile 不能在这里保存插件设置。请在 cordis.patch.yml 里按同一个 `id` 设置 `approvals` 或 `advancedTools`，然后重启 DeepSeek Harness。',
+      configEffectiveTitle: '高级取值（只读）',
+      configEffectiveHint: '这些在 cordis.patch.yml 里设置，含义见插件 README。',
       doctorTitle: '健康检查',
       doctorRun: '运行检查',
       doctorRunning: '正在检查…',
@@ -206,6 +256,11 @@ window.__ModuleLoader__.load({
 .dsh-im-btn:disabled { opacity: .55; cursor: default; }
 .dsh-im-line { display: flex; gap: 8px; align-items: baseline; }
 .dsh-im-tag { font-size: 11px; color: var(--dsw-alias-text-2, #777); }
+.dsh-im-field { display: flex; flex-direction: column; gap: 4px; }
+.dsh-im-label { font-weight: 600; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.dsh-im-select { font: inherit; font-weight: 400; color: inherit; background: var(--dsw-alias-fill-1, transparent); border: 1px solid var(--dsw-alias-border-1, rgba(127,127,127,.35)); border-radius: 7px; padding: 4px 8px; }
+.dsh-im-check { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+.dsh-im-check input { margin: 0; }
 .dsh-im-note { border-radius: 8px; padding: 8px 10px; background: var(--dsw-alias-fill-2, rgba(127,127,127,.12)); }
 .dsh-im-note[data-tone="err"] { background: color-mix(in srgb, var(--dsw-alias-danger, #cf4242) 14%, transparent); }
 .dsh-im-note[data-tone="ok"] { background: color-mix(in srgb, var(--dsw-alias-success, #2e9e5b) 14%, transparent); }
@@ -214,7 +269,13 @@ window.__ModuleLoader__.load({
 
     function ensureCss() {
       try {
-        if (document.getElementById('dsh-im-css')) return;
+        // Reuse the sheet across remounts, but rewrite it when this build's text
+        // differs: a hot-reloaded client must not keep an older card's rules.
+        const existing = document.getElementById('dsh-im-css');
+        if (existing) {
+          if (existing.textContent !== CSS) existing.textContent = CSS;
+          return;
+        }
         const style = document.createElement('style');
         style.id = 'dsh-im-css';
         style.textContent = CSS;
@@ -224,32 +285,43 @@ window.__ModuleLoader__.load({
       }
     }
 
-    async function request(action) {
+    async function request(action, payload) {
       const init =
         action === undefined
           ? { headers: { accept: 'application/json' } }
           : {
               method: 'POST',
               headers: { 'content-type': 'application/json', accept: 'application/json' },
-              body: JSON.stringify({ action }),
+              body: JSON.stringify(Object.assign({}, payload, { action: action })),
             };
       const response = await fetch(ROUTE, init);
       const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error || 'HTTP ' + response.status);
+      if (!response.ok) {
+        const failure = new Error(body.error || 'HTTP ' + response.status);
+        failure.status = response.status;
+        throw failure;
+      }
       return body;
     }
 
     function usePanel() {
       const [state, setState] = useState(null);
       const [error, setError] = useState(null);
+      const [misses, setMisses] = useState(0);
       const [busy, setBusy] = useState(false);
 
       const load = useCallback(async () => {
         try {
-          setState(await request());
+          const next = await request();
+          setState(next);
           setError(null);
+          setMisses(0);
+          return next;
         } catch (failure) {
-          setError(String((failure && failure.message) || failure));
+          const message = String((failure && failure.message) || failure);
+          setError(message);
+          setMisses((count) => count + 1);
+          return null;
         }
       }, []);
 
@@ -259,12 +331,13 @@ window.__ModuleLoader__.load({
         return () => clearInterval(timer);
       }, [load]);
 
-      const act = useCallback(async (action) => {
+      const act = useCallback(async (action, payload) => {
         setBusy(true);
         try {
-          const next = await request(action);
+          const next = await request(action, payload);
           setState(next);
           setError(null);
+          setMisses(0);
           return next;
         } catch (failure) {
           setError(String((failure && failure.message) || failure));
@@ -274,7 +347,7 @@ window.__ModuleLoader__.load({
         }
       }, []);
 
-      return { state, error, busy, load, act };
+      return { state, error, misses, busy, load, act };
     }
 
     function dotFor(state) {
@@ -408,9 +481,161 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** Whether a fresh panel state already carries the settings that were sent. */
+    function savedSettings(config, wanted) {
+      return (
+        !!config &&
+        config.approvals === wanted.approvals &&
+        (config.advancedTools === true) === wanted.advancedTools
+      );
+    }
+
+    function advancedCard(config, t) {
+      const lines = ADVANCED_KEYS.filter((key) => config[key] !== undefined).map(
+        (key) => key + ': ' + String(config[key]),
+      );
+      return h(
+        'details',
+        { className: 'dsh-im-card' },
+        h('summary', { className: 'dsh-im-title' }, t('configEffectiveTitle')),
+        h('div', { className: 'dsh-im-log' }, lines.join('\n')),
+        h('p', { className: 'dsh-im-hint' }, t('configEffectiveHint')),
+      );
+    }
+
+    /**
+     * The two settings a user owns, saved through the Host's configuration
+     * editor. The write restarts this plugin row before the editor resolves, so
+     * the save request's own answer cannot be trusted; success is confirmed by
+     * reading the effective values back, and only then is it reported.
+     */
+    function ConfigCard({ state, t, load, busy }) {
+      const config = state.config || {};
+      const [draft, setDraft] = useState(null);
+      const [saving, setSaving] = useState(false);
+      const [note, setNote] = useState(null);
+      const writable = state.configWritable === true && typeof config.approvals === 'string';
+      const current = { approvals: config.approvals, advancedTools: config.advancedTools === true };
+      const value = draft || current;
+      const dirty =
+        value.approvals !== current.approvals || value.advancedTools !== current.advancedTools;
+
+      const change = (patch) => {
+        setDraft(Object.assign({}, value, patch));
+        setNote(null);
+      };
+
+      const save = async () => {
+        setSaving(true);
+        setNote(null);
+        const wanted = { approvals: value.approvals, advancedTools: value.advancedTools === true };
+        let failure = null;
+        try {
+          const answer = await request('saveConfig', wanted);
+          if (answer && answer.actionError) failure = answer.actionError;
+        } catch (problem) {
+          // A refused patch answers 4xx and writes nothing. Anything else — a
+          // dropped response while the row restarts — is confirmed by reading.
+          if (problem && problem.status >= 400 && problem.status < 500) {
+            failure = problem.message;
+          }
+        }
+        let applied = false;
+        if (failure === null) {
+          for (let attempt = 0; attempt < 6 && !applied; attempt += 1) {
+            await sleep(attempt === 0 ? 300 : 1200);
+            const next = await request().catch(() => null);
+            applied = savedSettings(next && next.config, wanted);
+          }
+        }
+        setSaving(false);
+        if (applied) {
+          setDraft(null);
+          setNote({ tone: 'ok', text: t('configSaved') });
+          await load();
+          return;
+        }
+        setNote({
+          tone: 'err',
+          text: format(t('configFailed'), { v: failure || t('configUnconfirmed') }),
+        });
+      };
+
+      return h(
+        'div',
+        { className: 'dsh-im-card' },
+        h('div', { className: 'dsh-im-title' }, t('configTitle')),
+        h('p', { className: 'dsh-im-hint' }, t('configIntro')),
+        writable
+          ? h(
+              'div',
+              { className: 'dsh-im-field' },
+              h(
+                'label',
+                { className: 'dsh-im-label' },
+                t('configApprovals'),
+                h(
+                  'select',
+                  {
+                    className: 'dsh-im-select',
+                    value: value.approvals,
+                    disabled: saving || busy,
+                    onChange: (event) => change({ approvals: event.target.value }),
+                  },
+                  h('option', { value: 'sensitive' }, t('configApprovalsSensitive')),
+                  h('option', { value: 'all' }, t('configApprovalsAll')),
+                  h('option', { value: 'none' }, t('configApprovalsNone')),
+                ),
+              ),
+              h('p', { className: 'dsh-im-hint' }, t('configApprovalsHint')),
+            )
+          : h(
+              'p',
+              { className: 'dsh-im-sub' },
+              'approvals: ' + current.approvals + ' · advancedTools: ' + String(current.advancedTools),
+            ),
+        writable
+          ? h(
+              'div',
+              { className: 'dsh-im-field' },
+              h(
+                'label',
+                { className: 'dsh-im-check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: value.advancedTools === true,
+                  disabled: saving || busy,
+                  onChange: (event) => change({ advancedTools: event.target.checked }),
+                }),
+                h('span', { className: 'dsh-im-label' }, t('configAdvancedTools')),
+              ),
+              h('p', { className: 'dsh-im-hint' }, t('configAdvancedToolsHint')),
+            )
+          : h('p', { className: 'dsh-im-hint' }, t('configUnwritable')),
+        writable
+          ? h(
+              'div',
+              { className: 'dsh-im-actions' },
+              h(
+                'button',
+                {
+                  className: 'dsh-im-btn',
+                  'data-primary': '1',
+                  disabled: !dirty || saving || busy,
+                  onClick: save,
+                },
+                saving ? t('configSaving') : t('configSave'),
+              ),
+            )
+          : null,
+        note ? h('div', { className: 'dsh-im-note', 'data-tone': note.tone }, note.text) : null,
+        advancedCard(config, t),
+      );
+    }
+
     function Page({ t }) {
       ensureCss();
-      const { state, error, busy, act } = usePanel();
+      const { state, error, misses, busy, load, act } = usePanel();
       const [note, setNote] = useState(null);
 
       const run = async (action, okText) => {
@@ -431,7 +656,6 @@ window.__ModuleLoader__.load({
 
       const engine = state.engine || {};
       const bin = state.bin;
-      const config = state.config || {};
       const doctor = state.doctor;
       const dot = dotFor(state);
 
@@ -488,21 +712,7 @@ window.__ModuleLoader__.load({
             ),
           );
 
-      const configRow = h(
-        'div',
-        { className: 'dsh-im-card' },
-        h('div', { className: 'dsh-im-title' }, t('configTitle')),
-        h(
-          'div',
-          { className: 'dsh-im-sub' },
-          [
-            format(t('configSurface'), { v: config.surface }),
-            format(t('configApprovals'), { v: config.approvals }),
-            format(t('configAdvanced'), { v: String(config.advancedTools) }),
-          ].join(' · '),
-        ),
-        h('p', { className: 'dsh-im-hint' }, t('configHint')),
-      );
+      const configRow = h(ConfigCard, { state, t, load, busy });
 
       const doctorLines = doctor
         ? (doctor.lines || []).map((line, index) =>
@@ -600,7 +810,11 @@ window.__ModuleLoader__.load({
         configRow,
         logBlock,
         note ? h('div', { className: 'dsh-im-note', 'data-tone': note.tone }, note.text) : null,
-        error ? h('div', { className: 'dsh-im-note', 'data-tone': 'err' }, t('unreachable')) : null,
+        // One missed poll is a plugin row restarting after a settings save, not
+        // a dead Host; only a run of misses earns the "unreachable" line.
+        error && misses >= 2
+          ? h('div', { className: 'dsh-im-note', 'data-tone': 'err' }, t('unreachable'))
+          : null,
         h(
           'div',
           { className: 'dsh-im-sub' },

@@ -88,22 +88,36 @@ one move at a time, read what changed, and follow the language the screen shows.
 
 ## Configure
 
-The row inserts with default configuration. Override any key under the same `id` in your profile's
-`cordis.patch.yml`:
+Two settings belong to a user, and the plugin page edits them (Plugins → iPhone Mirroring → the row's
+configure control):
 
-| Key              | Default     | Meaning                                                                        |
-| ---------------- | ----------- | ------------------------------------------------------------------------------ |
-| `bin`            | —           | your own engine (path or command name), takes precedence over the bundled copy |
-| `surface`        | `delta`     | screen read-back: `delta` / `after` / `none`                                   |
-| `screenChars`    | `800`       | cap for the visible-text line                                                  |
-| `deltaMax`       | `8`         | cap for added/removed entries                                                  |
-| `approvals`      | `sensitive` | `sensitive` / `all` / `none`                                                   |
-| `advancedTools`  | `false`     | add the nine advanced tools                                                    |
-| `pasteConsent`   | `auto`      | answer the iPhone's paste-permission prompt: `auto` / `off`                    |
-| `inputPath`      | `auto`      | how input reaches the phone: `auto` / `window` / `hid` (see below)             |
-| `timeoutMs`      | `120000`    | one engine call                                                                |
-| `startTimeoutMs` | `20000`     | handshake                                                                      |
-| `maxRestarts`    | `3`         | restarts per minute before the engine stops trying                             |
+| Setting         | Default     | Meaning                                                                     |
+| --------------- | ----------- | --------------------------------------------------------------------------- |
+| `approvals`     | `sensitive` | which actions pause for a DSH approval prompt: `sensitive` / `all` / `none` |
+| `advancedTools` | `false`     | add the nine opt-in tools                                                   |
+
+Saving goes through DSH's configuration editor: it writes the values into your profile's
+`cordis.patch.yml` under the row's `id`, validates them, and restarts the row so the tool list and the
+approval gate are rebuilt. A rejected write (a home patch or a command-line overlay owns the value) shows
+the reason on the card instead of pretending it saved. The card also lists the advanced values below
+read-only, so it never hides what is actually running.
+
+### Advanced overrides
+
+These tune the engine process or the read-back rather than the product, so they are not controls on the
+page. Set them under the same `id` in your profile's `cordis.patch.yml` when you need to:
+
+| Key              | Default  | Meaning                                                                        |
+| ---------------- | -------- | ------------------------------------------------------------------------------ |
+| `bin`            | —        | your own engine (path or command name), takes precedence over the bundled copy |
+| `surface`        | `delta`  | screen read-back: `delta` / `after` / `none`                                   |
+| `screenChars`    | `800`    | cap for the visible-text line                                                  |
+| `deltaMax`       | `8`      | cap for added/removed entries                                                  |
+| `pasteConsent`   | `auto`   | answer the iPhone's paste-permission prompt: `auto` / `off`                    |
+| `inputPath`      | `auto`   | how input reaches the phone: `auto` / `window` / `hid` (see below)             |
+| `timeoutMs`      | `120000` | one engine call                                                                |
+| `startTimeoutMs` | `20000`  | handshake                                                                      |
+| `maxRestarts`    | `3`      | restarts per minute before the engine stops trying                             |
 
 `inputPath` is the one setting with a visible cost. The engine can post input to iPhone Mirroring's
 window by a private window-server record — the user's front app stays in front and their pointer never
@@ -116,7 +130,8 @@ page read whose first drag moved nothing), then switches back. `hid` starts ther
 cost on every call; `window` never leaves the window path and loses scrolling. A reply that had to
 switch says so.
 
-Unknown keys only warn; an invalid value fails activation with the supported list. Engine lookup order:
+Unknown keys only warn; an invalid value fails activation with the supported list. A save from the page
+keeps any advanced override you set by hand. Engine lookup order:
 `bin` → `MIRROIR_BIN` → `DSH_MIRROIR_BIN` → the bundled copy → `~/.local/bin/mirroir-mcp` → `PATH`.
 
 ## How it works
@@ -141,8 +156,9 @@ Unknown keys only warn; an invalid value fails activation with the supported lis
 
 ## Troubleshooting
 
-Start on the plugin card. It names the engine in use (bundled or yours), runs the health checks with the
-fix for each failure, restarts the engine, and warns when another client is driving the phone.
+Start on the plugin card. It names the engine in use (bundled or yours), shows and saves the two
+settings, runs the health checks with the fix for each failure, restarts the engine, and warns when
+another client is driving the phone.
 
 <details>
 <summary>The card reports a missing macOS permission</summary>

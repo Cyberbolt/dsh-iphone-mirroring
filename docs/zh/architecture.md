@@ -316,11 +316,26 @@ chrome 丢掉，而不是当成「一行放四个栏目」报上去。
 分不清那句"2 小时前"属于哪张卡片，它补了一张 `iphone_screenshot` 才定下来。文字识别是剩下的毛边，而截图正是
 这个插件一直指向的答案。
 
+## 配置面
+
+这一行接受 11 个键，但真正需要用户做的决定只有 2 个：`approvals`（哪些动作前要确认）和 `advancedTools`
+（模型看到多大的工具面）。它们也是 bundle patch 里唯一写出的键，以及插件卡片上唯一的控件。
+
+其余 9 个调的是引擎进程或读屏回传（`bin`、`surface`、`screenChars`、`deltaMax`、`pasteConsent`、
+`inputPath`、`timeoutMs`、`startTimeoutMs`、`maxRestarts`）。它们仍被接受，方便开发者绕过一个不合适的
+默认值，卡片也会以只读方式展示它们的生效值；但它们不属于产品的配置界面——做成控件只会把 YAML 的复杂度搬进
+设置页，却没说清用户为了用这台手机需要知道什么。
+
+写入只走宿主的配置编辑器（`ctx.get('configEditor').edit(entry, change)`，`entry` 来自 `ctx.fiber`），
+绝不由插件自己读改写 profile patch。因为 bundle patch 只声明这 2 个用户键，一次保存只写这 2 个加上用户手写的
+高级覆盖，所以以后内部默认值变了，用过卡片的安装也能跟上。
+
 ## 审批
 
 插件自己不弹窗：对配置判定为高危的调用，它向 `tools/pre-execute` 回答 `{ kind: 'ask' }`，由宿主套用会话
 策略（`ask` → 交给配置的答案器，没有答案器就 fail-closed；`never` → 确定性拒绝），审计一次问答，并渲染
-提示。`approvals: sensitive | all | none` 决定哪些工具要问；只读工具永远不问。
+提示。`approvals: sensitive | all | none` 决定哪些工具要问；只读工具永远不问。它在插件卡片上设置，保存会重启
+这一行，注册时建立的审批门随之重建。
 
 | `approvals`         | 会询问                                                                                                                             |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -351,14 +366,15 @@ runs」。自带引擎让跨路径变成常态：自带副本和用户 Homebrew 
 
 `webServer.register({ kind: 'exact', path: '/dsh-iphone-mirroring/panel', handler })` 为插件卡片提供
 JSON。处理器只接受本机回环连接 + 回环 `Host`，跨站 `Origin` 一律拒绝；POST 必须是 4 KiB 以内的 JSON。
-动作只有四个：跑 `doctor`、探连接、重启引擎、复制安装命令。返回状态在引擎自报之外，多了自带引擎的状态与
-peer 扫描结果。
+动作只有五个：跑 `doctor`、探连接、重启引擎、复制安装命令、保存那 2 个用户设置。保存动作自己校验补丁
+（只认 `approvals` 与 `advancedTools`），交给配置编辑器，并把编辑器的拒绝原样返回；它不写 profile patch，
+也不报一个自己没拿到的成功。返回状态在引擎自报之外，多了自带引擎的状态、peer 扫描结果与 `configWritable`。
 
 ## 宿主契约
 
 `src/dsh/contracts.ts` 镜像了插件用到的 DSH 形状（工具定义、`tools/pre-execute`、附件、技能、web 路由、
-`ctx.effect`/`inject`/`get`/`on`），按 DSH 0.2.2-rc.5 校对。把这些契约放在本地，是插件「零运行时依赖」的
-代价与前提：linked 安装不需要 `node_modules` 就能跑。
+`ctx.fiber.entry`、`configEditor.edit`、`ctx.effect`/`inject`/`get`/`on`），按 DSH 0.2.2-rc.5 校对。
+把这些契约放在本地，是插件「零运行时依赖」的代价与前提：linked 安装不需要 `node_modules` 就能跑。
 
 ## 漂移
 

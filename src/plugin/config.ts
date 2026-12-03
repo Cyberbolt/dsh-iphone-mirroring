@@ -159,6 +159,73 @@ export function resolveConfig(raw: unknown, warn: (message: string) => void): Pl
   };
 }
 
+/**
+ * The settings the plugin page edits.
+ *
+ * Everything else in {@link PluginConfig} is an advanced override: it tunes the
+ * engine process or the read-back rather than the product, so it stays in the
+ * profile's `cordis.patch.yml` instead of becoming a control the user has to
+ * understand. The bundle patch declares only these two keys, which is also why
+ * a save from the page does not pin the internal defaults into the profile.
+ */
+export const USER_CONFIG_KEYS = ['approvals', 'advancedTools'] as const;
+
+/** One edit from the plugin page; an absent key keeps its current value. */
+export interface ConfigPatch {
+  readonly approvals?: ConfigApprovals;
+  readonly advancedTools?: boolean;
+}
+
+const USER_KEY_SET: ReadonlySet<string> = new Set(USER_CONFIG_KEYS);
+
+/**
+ * Validate the body of the panel's `saveConfig` action.
+ *
+ * Only the two user settings are accepted: the page must not become a second,
+ * unvalidated way to write the advanced overrides. An empty patch is refused so
+ * a malformed request cannot rewrite the row with nothing.
+ */
+export function readConfigPatch(input: Record<string, unknown>): ConfigPatch {
+  for (const key of Object.keys(input)) {
+    if (!USER_KEY_SET.has(key)) {
+      throw new Error(
+        `unknown setting \`${key}\`; the plugin page edits: ${USER_CONFIG_KEYS.join(', ')}.`,
+      );
+    }
+  }
+  const approvals = enumValue(
+    input['approvals'],
+    ['sensitive', 'all', 'none'] as const,
+    'approvals',
+  );
+  const advancedTools = booleanValue(input['advancedTools'], 'advancedTools');
+  if (approvals === undefined && advancedTools === undefined) {
+    throw new Error(`no setting to save; send ${USER_CONFIG_KEYS.join(' and ')}.`);
+  }
+  return {
+    ...(approvals === undefined ? {} : { approvals }),
+    ...(advancedTools === undefined ? {} : { advancedTools }),
+  };
+}
+
+/**
+ * Merge one user patch into the row's current raw config.
+ *
+ * Advanced overrides already in the profile patch are preserved verbatim:
+ * saving from the page must never silently reset a `bin`, `inputPath` or timeout
+ * the user set by hand.
+ */
+export function applyConfigPatch(
+  current: Record<string, unknown>,
+  patch: ConfigPatch,
+): Record<string, unknown> {
+  return {
+    ...current,
+    ...(patch.approvals === undefined ? {} : { approvals: patch.approvals }),
+    ...(patch.advancedTools === undefined ? {} : { advancedTools: patch.advancedTools }),
+  };
+}
+
 /** The configuration as shown in the panel (no paths redacted here; they are local). */
 export function describeConfig(config: PluginConfig): Record<string, string | number | boolean> {
   return {
