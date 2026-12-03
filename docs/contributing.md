@@ -75,13 +75,21 @@ The same job then tags that version and publishes the GitHub release for it:
 
 - tag and title `v<version>`, with notes generated from the pull requests merged since the previous
   release;
-- the tag targets the commit npm recorded for that version (`gitHead`); right after a fresh publish the
-  registry has not served that field yet, so it falls back to the workflow's own commit;
+- the tag is created through the Git References API and points at the commit npm recorded for that
+  version (`gitHead`); right after a fresh publish the registry has not served that field yet, so it
+  falls back to the workflow's own commit;
 - a version with a suffix such as `0.8.0-rc.1` becomes a prerelease.
+
+The tag is deliberately not created by `gh release create --target`. When the tagged commit's
+`.github/workflows/` tree differs from the default branch tip, the Releases API asks for the `workflows`
+scope, which a `GITHUB_TOKEN` cannot hold, and answers `HTTP 403: Resource not accessible by
+integration`. A ref created through the API is not a receive-pack push, so `contents: write` is enough,
+and the release then reuses that tag.
 
 That step is idempotent and also runs when npm already had the version, so re-running the workflow
 repairs a tag or release that was missed, and a merge that does not bump the version still guarantees
-the release for the current version exists.
+the release for the current version exists. A tag that exists at another commit fails the run instead of
+being retagged.
 
 A release is therefore: bump `package.json`, merge to `main`, watch the workflow. The run publishes the
 version to npm and publishes `v<version>` on GitHub; re-running it changes nothing when both exist.
