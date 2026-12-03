@@ -89,13 +89,6 @@ That step is idempotent and also runs when npm already had the version, so re-ru
 repairs a tag or release that was missed, and a merge that does not bump the version still guarantees the
 release for the current version exists.
 
-The repository has to allow the write the job asks for: **Settings → Actions → General → Workflow
-permissions** must be "Read and write". The `permissions:` block in the workflow can narrow that default
-but not widen it, so under the read default every write — `gh release create`, `git/refs` — is refused
-as `HTTP 403: Resource not accessible by integration` no matter what the file requests. A re-run keeps
-the permission snapshot of the run it replays, so changing the setting only takes effect on the next
-push to `main`.
-
 A release is therefore: bump `package.json`, merge to `main`, watch the workflow. The run publishes the
 version to npm and publishes `v<version>` on GitHub; re-running it changes nothing when both exist.
 
