@@ -352,11 +352,11 @@ chrome 丢掉，而不是当成「一行放四个栏目」报上去。
 提示。`approvals: sensitive | all | none` 决定哪些工具要问；只读工具永远不问。它在插件卡片上设置，保存会重启
 这一行，注册时建立的审批门随之重建。
 
-| `approvals`         | 会询问                                                                                                                             |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `sensitive`（默认） | `iphone_run`、`iphone_raw`（任何会改手机的动作）、`iphone_app` 的 reset/restart、`iphone_record`、目标切换、网络切换、手势、写备注 |
-| `all`               | 所有会改动手机的动作                                                                                                               |
-| `none`              | 都不问，只保留引擎自己的 `permissions.json`                                                                                        |
+| `approvals`         | 会询问                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sensitive`（默认） | `iphone_run`、`iphone_raw`（任何会改手机的动作）、`iphone_app` 的 reset/restart、`iphone_record`、目标切换、网络切换、手势、`iphone_notes`（读写都问） |
+| `all`               | 除只读调用外的所有调用，含 `iphone_clipboard` 与 `iphone_target` 的 list                                                                               |
+| `none`              | 都不问，只保留引擎自己的 `permissions.json`                                                                                                            |
 
 一个 spec 可以按动作临时改等级（`resolveApproval`）：`iphone_app` 的 `reset`/`restart` 要问，切换器不问；
 `iphone_target` 的 `switch` 要问，`list` 不问。`iphone_raw` 则由引擎自己的 `annotations.readOnlyHint` 决定：

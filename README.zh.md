@@ -54,8 +54,6 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 ## 工具
 
-24 个工具全部在激活时注册；引擎以后新增的能力仍然走 `iphone_raw`。
-
 | 工具                | 做什么                                                                           |
 | ------------------- | -------------------------------------------------------------------------------- |
 | `iphone_status`     | 连接状态；`deep: true` 跑完整健康检查，`orientation: true` 报窗口方向            |
@@ -87,9 +85,9 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
 
 ## 配置
 
-| 设置        | 默认值      | 含义                                                    |
-| ----------- | ----------- | ------------------------------------------------------- |
-| `approvals` | `sensitive` | 哪些动作前走 DSH 审批弹窗：`sensitive` / `all` / `none` |
+| 设置        | 默认值      | 含义                                                                                                                     |
+| ----------- | ----------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `approvals` | `sensitive` | `sensitive`：只问有风险的动作；`all`：所有会改动手机的调用都问，包括点击、输入；`none`：从不询问 |
 
 ## 工作方式
 
@@ -102,9 +100,6 @@ dsh plugin add "file:$PWD/dsh-iphone-mirroring-<version>.tgz" --profile <profile
   [docs/zh/architecture.md](docs/zh/architecture.md)。
 
 ## 排障
-
-先看插件卡片：它会写明当前用的是哪个引擎、跑健康检查，没通过的那一行自带修法。下面这三件事是卡片没法替你
-动手的。
 
 <details>
 <summary>卡片报某个 macOS 权限缺失</summary>

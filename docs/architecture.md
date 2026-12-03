@@ -450,11 +450,11 @@ fail closed when none exist; `never` → deterministic rejection), audits both o
 prompt. `approvals: sensitive | all | none` decides which tools ask; read-only tools never do. It is set
 on the plugin card, and a save restarts the row, which rebuilds the registration-time gate.
 
-| `approvals`           | Asks for                                                                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sensitive` (default) | `iphone_run`, `iphone_raw` (anything that changes the phone), `iphone_app` reset/restart, `iphone_record`, target switches, network changes, gestures, note writes |
-| `all`                 | every action that changes the phone                                                                                                                                |
-| `none`                | nothing; the engine's own `permissions.json` remains the only gate                                                                                                 |
+| `approvals`           | Asks for                                                                                                                                                                     |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sensitive` (default) | `iphone_run`, `iphone_raw` (anything that changes the phone), `iphone_app` reset/restart, `iphone_record`, target switches, network changes, gestures, note reads and writes |
+| `all`                 | every call that is not read-only, including `iphone_clipboard` and `iphone_target` list                                                                                      |
+| `none`                | nothing; the engine's own `permissions.json` remains the only gate                                                                                                           |
 
 A spec may override its class per call (`resolveApproval`): `iphone_app` asks for `reset` and `restart`
 but not for the app switcher, and `iphone_target` asks for `switch` but not for `list`. For

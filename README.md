@@ -56,8 +56,6 @@ Uninstall: remove it on the Plugins page.
 
 ## Tools
 
-All 24 tools register on every activation; `iphone_raw` stays for whatever the engine grows next.
-
 | Tool                | What it does                                                                                      |
 | ------------------- | ------------------------------------------------------------------------------------------------- |
 | `iphone_status`     | connection state; `deep: true` runs the full health check, `orientation: true` reports the window |
@@ -89,9 +87,9 @@ The plugin also ships an `iphone-mirroring` skill.
 
 ## Configure
 
-| Setting     | Default     | Meaning                                                                     |
-| ----------- | ----------- | --------------------------------------------------------------------------- |
-| `approvals` | `sensitive` | which actions pause for a DSH approval prompt: `sensitive` / `all` / `none` |
+| Setting     | Default     | Meaning                                                                                                                |
+| ----------- | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `approvals` | `sensitive` | `sensitive`: only risky actions; `all`: every call that changes the phone, taps and typing included; `none`: never ask |
 
 ## How it works
 
@@ -105,9 +103,6 @@ The plugin also ships an `iphone-mirroring` skill.
   are in [docs/architecture.md](docs/architecture.md).
 
 ## Troubleshooting
-
-Start on the plugin card: it names the engine in use, runs the health checks, and every failing line
-carries its own fix. These three are the ones the card cannot carry out for you.
 
 <details>
 <summary>The card reports a missing macOS permission</summary>
