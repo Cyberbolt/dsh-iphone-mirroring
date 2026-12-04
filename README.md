@@ -58,32 +58,58 @@ Uninstall: remove it on the Plugins page.
 
 ## Tools
 
-| Tool                | What it does                                                                                      |
-| ------------------- | ------------------------------------------------------------------------------------------------- |
-| `iphone_status`     | connection state; `deep: true` runs the full health check, `orientation: true` reports the window |
-| `iphone_screen`     | screen text with tap points (`query`, `scroll`, `at`, `settle_ms`, `text_only`, `image`)          |
-| `iphone_screenshot` | the screen as a PNG image (`region`, `scale`)                                                     |
-| `iphone_tap`        | tap text (OCR-matched) or a point; `index` for duplicates, `expect_change`, what changed          |
-| `iphone_type`       | type into the focused field (`clear`, `keyboard_layout`)                                          |
-| `iphone_key`        | return/escape/tab/delete/arrows or one character, with modifiers                                  |
-| `iphone_swipe`      | swipe between two window points (`expect`, `expect_change`, `cursor_mode`)                        |
-| `iphone_scroll_to`  | scroll until a label shows, or `to_top: true` back to the top                                     |
-| `iphone_home`       | Home Screen                                                                                       |
-| `iphone_back`       | the back chevron                                                                                  |
-| `iphone_launch`     | launch an app by name, or open a URL in Safari                                                    |
-| `iphone_app`        | app switcher, Spotlight, force-quit an app (`reset`), restart mirroring                           |
-| `iphone_clipboard`  | exact text off the phone through Universal Clipboard (needs Handoff)                              |
-| `iphone_run`        | replay a multi-step flow in one call                                                              |
-| `iphone_raw`        | escape hatch: any engine tool by name, validated against the installed engine                     |
-| `iphone_gesture`    | long press, double tap, drag, pinch, rotate, shake                                                |
-| `iphone_notes`      | one-line notes per app, read back in a later session                                              |
-| `iphone_listen`     | transcribe what the phone is playing                                                              |
-| `iphone_network`    | airplane, Wi-Fi and cellular toggles                                                              |
-| `iphone_touch`      | one finger held across calls: `begin`, `move`, `end`, `cancel`                                    |
-| `iphone_hold`       | keyboard keys (and an optional mouse drag) held for a duration                                    |
-| `iphone_record`     | record the mirrored screen to a `.mov`: `start`, later `stop`                                     |
-| `iphone_measure`    | time a transition: run an action, wait for text, report how long it took                          |
-| `iphone_target`     | list automation targets, or switch which one the tools drive                                      |
+The plugin exposes 24 `iphone_*` tools to DSH. In normal use DSH picks and combines them on its own —
+you rarely need to name one. The list below is grouped by purpose so you can see what each tool does;
+the full parameter reference lives in DSH's tool panel.
+
+### Reading the screen
+
+| Tool                | What it does                                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `iphone_status`     | Reports the connection state: connected, paused, or not running. `deep` runs the full health check, `orientation` reports the orientation and window size |
+| `iphone_screen`     | Reads the current screen as a text list with tap points — the way to find and tap buttons. `scroll` walks a whole page for you                            |
+| `iphone_screenshot` | Saves the screen as a PNG, for layout, colors and icons that text cannot describe. `region` crops, `scale` shrinks the image                              |
+| `iphone_listen`     | Transcribes what the phone is playing (a reel, a voice message). Start playback first                                                                     |
+
+### Tapping and typing
+
+| Tool             | What it does                                                                                                                      |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `iphone_tap`     | Taps text it matches on screen, or raw coordinates. The reply reports what changed                                                |
+| `iphone_type`    | Types into the focused field — tap the field first. `clear` empties it first; Chinese and emoji paste through Universal Clipboard |
+| `iphone_key`     | Presses a key — return, backspace, tab, arrows or one character — optionally with command/shift and friends                       |
+| `iphone_hold`    | Holds keyboard keys for a while, optionally with a mouse drag at the same time; the input some games need                         |
+| `iphone_touch`   | Keeps one finger held across calls (`begin` / `move` / `end` / `cancel`), for a virtual joystick or a long drag                   |
+| `iphone_gesture` | Long press, double tap, drag, pinch, rotate or shake: pick an action and give its coordinates                                     |
+
+### Swiping and navigating
+
+| Tool               | What it does                                                                                                          |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `iphone_swipe`     | Swipes between two points. Flick for distance or to page a feed; a slow drag travels less                             |
+| `iphone_scroll_to` | Scrolls until a given label shows up, to reach something far down a page; `to_top` jumps back to the top              |
+| `iphone_home`      | Goes to the Home Screen                                                                                               |
+| `iphone_back`      | Taps the back chevron to go back one screen                                                                           |
+| `iphone_launch`    | Launches an app by name, or opens a URL in Safari                                                                     |
+| `iphone_app`       | Opens the app switcher or Spotlight; `reset` force-quits an app, `restart` reopens mirroring when input stops landing |
+
+### Copying, batching and recording
+
+| Tool               | What it does                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `iphone_clipboard` | Copies exact text off the phone through Universal Clipboard, for what OCR can misread. Needs Handoff on both devices and overwrites both clipboards |
+| `iphone_run`       | Replays a list of steps that already worked, in one call                                                                                            |
+| `iphone_raw`       | Escape hatch: calls any raw engine tool by name, for what the curated tools do not cover                                                            |
+| `iphone_notes`     | Keeps one-line notes per app, read back in later sessions                                                                                           |
+| `iphone_record`    | Records the mirrored screen to a `.mov`: `start`, later `stop`                                                                                      |
+| `iphone_measure`   | Times a transition: run an action, wait for text, report how long it took                                                                           |
+
+### Network and targets
+
+| Tool             | What it does                                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- |
+| `iphone_network` | Toggles airplane mode, Wi-Fi and cellular. Turning airplane mode on or Wi-Fi off can end the mirroring session |
+| `iphone_target`  | Lists the automation targets, or switches which one the tools drive (the phone, or a macOS window)             |
 
 The plugin also ships an `iphone-mirroring` skill.
 
