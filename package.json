@@ -1,6 +1,6 @@
 {
   "name": "dsh-iphone-mirroring",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Drive a real iPhone from DeepSeek Harness through macOS iPhone Mirroring: DSH-native iphone_* tools, approvals for risky actions, screenshots as attachments, a domain skill and a health panel. Apple Silicon Macs only.",
   "type": "module",
   "license": "MIT",
@@ -30,7 +30,7 @@
   },
   "engines": {
     "node": ">=24",
-    "dsh": "^0.2.2-rc.5"
+    "dsh": ">=0.2.2-rc.5"
   },
   "os": [
     "darwin"

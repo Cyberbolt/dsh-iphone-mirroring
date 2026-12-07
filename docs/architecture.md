@@ -483,10 +483,16 @@ cached for a minute because the card polls every five seconds.
 ## Panel and its trust boundary
 
 `webServer.register({ kind: 'exact', path: '/dsh-iphone-mirroring/panel', handler })` serves JSON to
-the plugin card. The handler refuses anything that is not a loopback peer with a loopback `Host`, and
-a cross-site `Origin`; POST bodies must be JSON under 4 KiB. Actions are limited to: run `doctor`,
-probe the connection, restart the engine, copy the install command, and save the user setting. The
-save action validates the patch itself (only `approvals`), hands it to the
+the plugin card. Two fences run before anything else. The route's own comes first: it refuses anything
+that is not a loopback peer with a loopback `Host` and a cross-site `Origin`, so a hostile page never
+reaches the host's credential check. Then the Host's `ctx.connection.requestRejection` runs — the same
+admission every DSH route asks for, adding Connection's Host/Origin fence and requiring an authenticated
+browser session, so a caller without the login-token cookie is refused with 401 and a cross-site caller
+with 403. A check that throws fails closed (403). The route is registered only where both `webServer` and
+`connection` exist, which is why `engines.dsh` names the release that ships this API; a host without
+them gets no panel and one warning, never an unauthenticated route. POST bodies must be JSON under 4 KiB.
+Actions are limited to: run `doctor`, probe the connection, restart the engine, copy the install command,
+and save the user setting. The save action validates the patch itself (only `approvals`), hands it to the
 configuration editor, and returns the editor's refusal verbatim; it never writes the profile patch and
 never reports success it did not get. The state it returns adds the bundled engine's status, the peer
 scan and `configWritable` to what the engine reports.
@@ -494,9 +500,12 @@ scan and `configWritable` to what the engine reports.
 ## Host contracts
 
 `src/dsh/contracts.ts` mirrors the DSH shapes this plugin uses (tool definitions, `tools/pre-execute`,
-attachments, skills, web routes, `ctx.fiber.entry`, `configEditor.edit`,
-`ctx.effect`/`inject`/`get`/`on`), verified against DSH 0.2.2-rc.5. Keeping them local is what makes the
-plugin dependency-free: a linked checkout installs and runs without `node_modules`.
+attachments, skills, web routes, `ctx.connection.requestRejection`, `ctx.fiber.entry`,
+`configEditor.edit`, `ctx.effect`/`inject`/`get`/`on`), verified against DSH 0.2.2-rc.5. Keeping them
+local is what makes the plugin dependency-free: a linked checkout installs and runs without
+`node_modules`. `engines.dsh` is `>=0.2.2-rc.5` — the release that already ships `requestRejection` —
+with no upper bound, so a newer DSH is admitted rather than blocked by a range that cannot know about
+it; a breaking change shows up here, in the mirrored contracts, instead.
 
 ## Drift
 

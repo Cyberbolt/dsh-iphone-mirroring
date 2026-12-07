@@ -3,11 +3,15 @@
  *
  * The browser half (client/client.js) renders a card and talks to this route
  * over HTTP. `webServer` does not authenticate, and any page on the machine can
- * reach 127.0.0.1, so the route gates itself: loopback peer, loopback Host,
- * same origin for CORS-visible requests, and JSON bodies only. Read-only by
- * default; the mutations it performs are "restart the engine", "copy the
- * install command" and "save the two user settings", the last one through the
- * host's configuration editor rather than by touching the profile patch.
+ * reach 127.0.0.1, so the route runs two fences before it does anything: its
+ * own (loopback peer, loopback Host, same origin for CORS-visible requests,
+ * JSON bodies only) and then the Host's `ctx.connection.requestRejection`,
+ * which adds Connection's Host/Origin fence and requires an authenticated
+ * browser session. The local fence goes first so a cross-site request never
+ * reaches the credential check. Read-only by default; the mutations it performs
+ * are "restart the engine", "copy the install command" and "save the two user
+ * settings", the last one through the host's configuration editor rather than
+ * by touching the profile patch.
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -75,6 +79,17 @@ export interface PanelOptions {
   readonly state: () => Promise<PanelState>;
   readonly actions: PanelActions;
   readonly logger: Logger;
+  /**
+   * The Host's admission fence (`ctx.connection.requestRejection`), applied
+   * after this route's own fence. Production wiring always supplies it; a test
+   * harness may omit it to exercise the local fence alone.
+   */
+  readonly requestRejection?: (request: ConnectionRequest) => 401 | 403 | undefined;
+}
+
+/** Request facts the Host's fence reads: headers only, never the body. */
+export interface ConnectionRequest {
+  readonly headers: Record<string, string | string[] | undefined>;
 }
 
 export interface RequestTrust {
@@ -183,6 +198,30 @@ async function handle(
       `panel route refused ${String(req.socket?.remoteAddress)} host=${String(req.headers.host)}`,
     );
     send(403, { error: 'forbidden' });
+    return;
+  }
+
+  // The Host's fence adds Connection's Host/Origin check and requires an
+  // authenticated browser session. It runs after the local one, so a
+  // cross-site request never reaches the credential check, and a failure in
+  // the check itself fails closed: an unanswerable request is not answered.
+  let rejection: 401 | 403 | undefined;
+  try {
+    rejection = options.requestRejection?.({ headers: req.headers });
+  } catch (error) {
+    options.logger.warn(`panel route refused: access check failed (${errorMessage(error)})`);
+    send(403, { error: 'forbidden' });
+    return;
+  }
+  if (rejection !== undefined) {
+    if (rejection === 401) {
+      // An expired or missing session is ordinary: the card polls every five
+      // seconds and reloading the GUI signs in again.
+      options.logger.info('panel route refused: no authenticated session');
+    } else {
+      options.logger.warn('panel route refused by the host access check');
+    }
+    send(rejection, { error: rejection === 401 ? 'unauthorized' : 'forbidden' });
     return;
   }
 

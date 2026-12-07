@@ -380,16 +380,24 @@ runs」。自带引擎让跨路径变成常态：自带副本和用户 Homebrew 
 ## 面板与信任边界
 
 `webServer.register({ kind: 'exact', path: '/dsh-iphone-mirroring/panel', handler })` 为插件卡片提供
-JSON。处理器只接受本机回环连接 + 回环 `Host`，跨站 `Origin` 一律拒绝；POST 必须是 4 KiB 以内的 JSON。
-动作只有五个：跑 `doctor`、探连接、重启引擎、复制安装命令、保存那个用户设置。保存动作自己校验补丁
-（只认 `approvals`），交给配置编辑器，并把编辑器的拒绝原样返回；它不写 profile patch，
+JSON。做任何事之前先过两道门。第一道是这条路由自己的：只接受本机回环连接 + 回环 `Host`，跨站 `Origin`
+一律拒绝，所以恶意页面根本走不到宿主的凭据检查。第二道是宿主的 `ctx.connection.requestRejection`
+——DSH 每条路由都要问的那一次准入，它补上 Connection 的 Host/Origin 围栏并要求已登录的浏览器会话：
+没有登录 cookie 的调用者得到 401，跨站的调用者得到 403；检查本身抛错时按 fail-closed 处理（403）。
+只有当 `webServer` 与 `connection` 都存在时路由才注册——这就是 `engines.dsh` 写明「自带该 API 的发布版本」
+的原因：缺服务的宿主拿到的是没有面板 + 一条警告，而不是一条没有访问检查的路由。POST 必须是 4 KiB
+以内的 JSON。动作只有五个：跑 `doctor`、探连接、重启引擎、复制安装命令、保存那个用户设置。保存动作
+自己校验补丁（只认 `approvals`），交给配置编辑器，并把编辑器的拒绝原样返回；它不写 profile patch，
 也不报一个自己没拿到的成功。返回状态在引擎自报之外，多了自带引擎的状态、peer 扫描结果与 `configWritable`。
 
 ## 宿主契约
 
 `src/dsh/contracts.ts` 镜像了插件用到的 DSH 形状（工具定义、`tools/pre-execute`、附件、技能、web 路由、
-`ctx.fiber.entry`、`configEditor.edit`、`ctx.effect`/`inject`/`get`/`on`），按 DSH 0.2.2-rc.5 校对。
-把这些契约放在本地，是插件「零运行时依赖」的代价与前提：linked 安装不需要 `node_modules` 就能跑。
+`ctx.connection.requestRejection`、`ctx.fiber.entry`、`configEditor.edit`、
+`ctx.effect`/`inject`/`get`/`on`），按 DSH 0.2.2-rc.5 校对。把这些契约放在本地，是插件「零运行时依赖」
+的代价与前提：linked 安装不需要 `node_modules` 就能跑。`engines.dsh` 是 `>=0.2.2-rc.5`——已经带上
+`requestRejection` 的那个发布版本——并且不设上限：更新的 DSH 直接放行，而不是被一个不可能预知它的范围
+挡在门外；破坏性变更会体现在这里的契约镜像上，而不是静默通过。
 
 ## 漂移
 

@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import type {
   AttachmentsService,
+  ConnectionService,
   DshContext,
   ImageAttachmentRef,
   SaveImageAttachment,
@@ -86,6 +87,14 @@ function isWebServer(service: unknown): service is WebServerService {
     service !== null &&
     typeof (service as { register?: unknown }).register === 'function' &&
     typeof (service as { getOrigin?: unknown }).getOrigin === 'function'
+  );
+}
+
+function isConnection(service: unknown): service is ConnectionService {
+  return (
+    typeof service === 'object' &&
+    service !== null &&
+    typeof (service as { requestRejection?: unknown }).requestRejection === 'function'
   );
 }
 
@@ -350,10 +359,19 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
     logger.info(`settings saved from the panel: ${Object.keys(patch).join(', ')}`);
   };
 
-  ctx.inject(['webServer'], (sub) => {
+  // The route is only served where the Host's access check exists: a panel
+  // without it would be the unauthenticated route this plugin is not.
+  ctx.inject(['webServer', 'connection'], (sub) => {
     const server = sub.get('webServer');
     if (!isWebServer(server)) {
       logger.warn('no webServer service: the plugin panel is not available.');
+      return;
+    }
+    const connection = sub.get('connection');
+    if (!isConnection(connection)) {
+      logger.warn(
+        'no connection service: the panel route stays unregistered, because its access check lives there.',
+      );
       return;
     }
     const route = createPanelRoute({
@@ -367,6 +385,7 @@ function registerPanel(ctx: DshContext, panel: PanelContext): void {
         saveConfig,
       },
       logger,
+      requestRejection: (request) => connection.requestRejection(request),
     });
     sub.effect(() => server.register(route), `${PLUGIN_NAME}: panel route`);
     logger.info('panel route registered');
