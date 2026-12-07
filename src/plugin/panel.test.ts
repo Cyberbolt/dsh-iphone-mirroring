@@ -318,4 +318,60 @@ describe('panel route', () => {
     );
     expect(put.status).toBe(405);
   });
+
+  it('refuses what the host access check does not admit, without reading state', async () => {
+    let reads = 0;
+    const { options, actions } = harness({
+      state: async () => {
+        reads += 1;
+        return state();
+      },
+      requestRejection: () => 401,
+    });
+    const unauthorized = await call(options, getRequest());
+    expect(unauthorized.status).toBe(401);
+    expect(unauthorized.body).toEqual({ error: 'unauthorized' });
+    expect(reads).toBe(0);
+
+    const forbidden = await call(harness({ requestRejection: () => 403 }).options, getRequest());
+    expect(forbidden.status).toBe(403);
+    expect(forbidden.body).toEqual({ error: 'forbidden' });
+    // A mutation is refused the same way the read is.
+    const restart = await call(options, postRequest({ action: 'restart' }));
+    expect(restart.status).toBe(401);
+    expect(actions).toEqual([]);
+  });
+
+  it('keeps the local fence in front of the host access check', async () => {
+    let checks = 0;
+    const { options } = harness({
+      requestRejection: () => {
+        checks += 1;
+        return undefined;
+      },
+    });
+    const crossSite = await call(options, getRequest({ origin: 'https://evil.example' }));
+    expect(crossSite.status).toBe(403);
+    expect(checks).toBe(0);
+
+    const admitted = await call(options, getRequest());
+    expect(admitted.status).toBe(200);
+    expect(checks).toBe(1);
+  });
+
+  it('fails closed when the host access check throws', async () => {
+    const { options } = harness({
+      requestRejection: () => {
+        throw new Error('connection disposed');
+      },
+    });
+    const response = await call(options, getRequest());
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual({ error: 'forbidden' });
+  });
+
+  it('answers when the host provides no access check', async () => {
+    const response = await call(harness().options, getRequest());
+    expect(response.status).toBe(200);
+  });
 });

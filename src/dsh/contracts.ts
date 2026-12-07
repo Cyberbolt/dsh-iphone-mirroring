@@ -13,6 +13,7 @@
  *   - `ctx.attachments.saveImages` — @deepseek-ai/dsh-attachment
  *   - `ctx.skills.register(registration)` — @deepseek-ai/dsh-skill src/index.ts
  *   - `ctx.webServer.register({ kind: 'exact', path, handler })` — @deepseek-ai/dsh-host-webserver
+ *   - `ctx.connection.requestRejection({ headers })` — @deepseek-ai/dsh-client-connection src/rpc.ts
  *   - `ctx.fiber.entry` — @deepseek-ai/cordis-plugin-loader src/index.ts
  *   - `ctx.get('configEditor').edit(entry, change)` — @deepseek-ai/dsh-config-editor src/index.ts
  *   - `ctx.effect` / `ctx.inject` / `ctx.get` / `ctx.on` — @deepseek-ai/cordis
@@ -183,6 +184,23 @@ export interface WebRoute {
 export interface WebServerService {
   register(route: WebRoute): () => void;
   getOrigin(): string;
+}
+
+/**
+ * The Host's request-admission fence (`ctx.connection`), the slice this plugin
+ * uses.
+ *
+ * `requestRejection` is the one entry point every Host route is meant to ask
+ * before acting: it applies Connection's Host/Origin fence and then requires an
+ * authenticated browser session (the login-token cookie) or an API credential,
+ * returning the status to refuse with — `undefined` means the request may
+ * proceed. It is the same check `dsh-host-open-in-app` and the Inspector put in
+ * front of their routes, so a plugin route without it is the exception.
+ */
+export interface ConnectionService {
+  requestRejection(request: {
+    readonly headers: Record<string, string | string[] | undefined>;
+  }): 401 | 403 | undefined;
 }
 
 /**
